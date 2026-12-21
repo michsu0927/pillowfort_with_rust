@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/slot-core", "crates/slot-server"]
+members = ["crates/slot-core", "crates/slot-render", "crates/slot-server"]
 
 [workspace.package]
 edition = "2021"

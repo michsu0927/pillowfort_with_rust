@@ -52,6 +52,10 @@ struct AppState {
     /// server sits behind our own nginx/Cloudflare). Otherwise any client
     /// could spoof the header and rotate fake IPs past the limiter.
     trust_proxy: bool,
+    /// Frontend directory (WEB_DIR); replay GIF assets live under assets/.
+    web_dir: std::path::PathBuf,
+    /// Replay GIF cache directory (REPLAY_CACHE_DIR, default data/replays).
+    replay_cache_dir: std::path::PathBuf,
     admin_token: Option<String>,
 }
 
@@ -1070,6 +1074,143 @@ async fn admin_verify_replay(
     .into_response()
 }
 
+/// Render a settled spin as a replay GIF (admin loopback only).
+/// `event_id` may be "latest" for the player's most recent spin.
+/// The recorded outcome is verified against the stored RNG seed before
+/// rendering; a mismatch returns 409 instead of producing a GIF that
+/// disagrees with the ledger.
+async fn admin_replay_gif(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path((player_id, event_id)): Path<(String, String)>,
+) -> Response {
+    let request_id = request_id_of(&headers);
+    if !admin_authorized(&state, &headers) {
+        return err(StatusCode::UNAUTHORIZED, "admin_unauthorized", &request_id);
+    }
+    let row = if event_id == "latest" {
+        sqlx::query(
+            "SELECT event_id, payload_json FROM domain_events
+             WHERE player_id = ? AND event_type = 'SpinSettled'
+             ORDER BY player_seq DESC LIMIT 1",
+        )
+        .bind(&player_id)
+        .fetch_optional(&state.pool)
+        .await
+    } else {
+        sqlx::query(
+            "SELECT event_id, payload_json FROM domain_events
+             WHERE player_id = ? AND event_id = ? AND event_type = 'SpinSettled'",
+        )
+        .bind(&player_id)
+        .bind(&event_id)
+        .fetch_optional(&state.pool)
+        .await
+    };
+    let row = match row {
+        Ok(Some(r)) => r,
+        _ => return err(StatusCode::NOT_FOUND, "event_not_found", &request_id),
+    };
+    let event_id: String = row.get("event_id");
+    let payload: Value =
+        serde_json::from_str(&row.get::<String, _>("payload_json")).unwrap_or(json!({}));
+    let outcome: SpinOutcome = match payload
+        .get("outcome")
+        .cloned()
+        .and_then(|v| serde_json::from_value(v).ok())
+    {
+        Some(o) => o,
+        None => return err(StatusCode::CONFLICT, "outcome_unreadable", &request_id),
+    };
+    let bet = payload.get("bet").and_then(|v| v.as_i64()).unwrap_or(0);
+    let balance_before = payload
+        .get("balance_before")
+        .and_then(|v| v.as_i64())
+        .unwrap_or(0);
+    let balance_after = payload
+        .get("balance_after")
+        .and_then(|v| v.as_i64())
+        .unwrap_or(0);
+    if payload.get("config_version").and_then(|v| v.as_i64()) != Some(state.config.version) {
+        return err(StatusCode::CONFLICT, "config_version_mismatch", &request_id);
+    }
+
+    // Integrity: recompute the outcome from the stored seed.
+    let seed_row = sqlx::query("SELECT seed_hex FROM rng_secrets WHERE event_id = ?")
+        .bind(&event_id)
+        .fetch_optional(&state.pool)
+        .await
+        .ok()
+        .flatten();
+    let seed: [u8; 32] = match seed_row
+        .and_then(|r| hex::decode(r.get::<String, _>("seed_hex")).ok())
+        .and_then(|b| b.try_into().ok())
+    {
+        Some(seed) => seed,
+        None => return err(StatusCode::CONFLICT, "seed_missing", &request_id),
+    };
+    let recomputed = slot_core::spin_from_seed(
+        &state.config,
+        bet,
+        outcome.surge_charge_before,
+        seed,
+    );
+    if serde_json::to_value(&recomputed).ok() != serde_json::to_value(&outcome).ok() {
+        return err(StatusCode::CONFLICT, "outcome_mismatch", &request_id);
+    }
+
+    // Cache: events are immutable, so a cached GIF is always valid.
+    // Cache failures never fail the request.
+    let cache_path = state.replay_cache_dir.join(format!("{event_id}.gif"));
+    let cached = tokio::fs::read(&cache_path).await.ok().filter(|b| !b.is_empty());
+    let bytes = match cached {
+        Some(b) => b,
+        None => {
+            let assets_dir = slot_render::default_assets_dir(&state.web_dir);
+            let event_for_render = event_id.clone();
+            let rendered = tokio::task::spawn_blocking(move || {
+                slot_render::render_replay_gif(&slot_render::ReplayInput {
+                    outcome: &outcome,
+                    bet,
+                    balance_before,
+                    balance_after,
+                    assets_dir: &assets_dir,
+                    event_id: &event_for_render,
+                })
+            })
+            .await;
+            match rendered {
+                Ok(Ok(b)) => {
+                    if tokio::fs::create_dir_all(&state.replay_cache_dir).await.is_ok() {
+                        let _ = tokio::fs::write(&cache_path, &b).await;
+                    }
+                    b
+                }
+                Ok(Err(e)) => {
+                    tracing::error!(%request_id, error = %e, "replay gif render failed");
+                    return err(StatusCode::INTERNAL_SERVER_ERROR, "render_failed", &request_id);
+                }
+                Err(e) => {
+                    tracing::error!(%request_id, error = %e, "replay gif task failed");
+                    return err(StatusCode::INTERNAL_SERVER_ERROR, "render_failed", &request_id);
+                }
+            }
+        }
+    };
+
+    let mut resp = bytes.into_response();
+    resp.headers_mut().insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static("image/gif"),
+    );
+    if let Ok(v) = HeaderValue::from_str(&format!(
+        "attachment; filename=\"replay-{event_id}.gif\""
+    )) {
+        resp.headers_mut().insert(header::CONTENT_DISPOSITION, v);
+    }
+    resp
+}
+
 // ---------- main ----------
 
 #[tokio::main]
@@ -1116,7 +1257,12 @@ async fn main() {
         .await
         .expect("init database schema");
 
+    let web_dir = std::env::var("WEB_DIR").unwrap_or_else(|_| "web".to_string());
     let state = AppState {
+        web_dir: std::path::PathBuf::from(&web_dir),
+        replay_cache_dir: std::path::PathBuf::from(
+            std::env::var("REPLAY_CACHE_DIR").unwrap_or_else(|_| "data/replays".to_string()),
+        ),
         pool,
         is_postgres,
         config,
@@ -1127,7 +1273,6 @@ async fn main() {
         admin_token: std::env::var("ADMIN_TOKEN").ok().filter(|s| !s.is_empty()),
     };
 
-    let web_dir = std::env::var("WEB_DIR").unwrap_or_else(|_| "web".to_string());
     let public_app = Router::new()
         .route("/healthz", get(|| async { Json(json!({ "ok": true })) }))
         .route("/api/v1/session", post(post_session))
@@ -1149,6 +1294,10 @@ async fn main() {
         .route(
             "/internal/admin/players/{player_id}/replay-verify",
             get(admin_verify_replay),
+        )
+        .route(
+            "/internal/admin/players/{player_id}/spins/{event_id}/replay.gif",
+            get(admin_replay_gif),
         )
         .layer(middleware::from_fn(request_id_mw))
         .with_state(state);
