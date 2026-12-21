@@ -86,7 +86,7 @@ curl http://127.0.0.1:9093/internal/admin/players/<player_id>/spins/latest/repla
 - **DB 可換**：sqlx Any，SQLite 先行、PostgreSQL 換 `DATABASE_URL`；
   遷移時匯出 event、重播重建 projection、核對後切換
 - **RTP**：config v1 重新平衡（連線獎金 ÷4、scatter 1×、能量累積放慢），
-  模擬 RTP 約 99.11%（bet 25、100 萬局，`sim` 指令驗證）；原版約 401%
+  用 `sim` 指令模擬驗證
 
 ## 結構
 
