@@ -372,7 +372,12 @@ class SlotScene extends Phaser.Scene {
       const visTop = Math.max(top, clipTop);
       const visBottom = Math.min(bottom, clipBottom);
       if (visBottom <= visTop) { img.setVisible(false); return; }
-      img.setVisible(true).setAlpha(1);
+      // Squash + fade as a symbol exits/enters: height shrinks with the
+      // visible fraction, so it melts into the frame edge instead of
+      // being guillotined by the crop alone.
+      const frac = (visBottom - visTop) / h;
+      img.setVisible(true).setAlpha(0.3 + 0.7 * frac);
+      img.setDisplaySize(cell * 0.86, h * Math.max(frac, 0.08));
       const fh = img.frame.height;
       img.setCrop(0, (visTop - top) / h * fh, img.frame.width, (visBottom - visTop) / h * fh);
     });
