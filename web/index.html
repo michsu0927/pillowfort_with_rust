@@ -145,6 +145,10 @@
   .pay-row { display: flex; align-items: center; gap: 8px; font-size: 13px; }
   .pay-row img { width: 34px; height: 34px; object-fit: contain; }
   .pay-row b { margin-left: auto; font-family: var(--font-num); color: var(--neon-gold); }
+  #paytable-amounts { width: 100%; border-collapse: collapse; font-size: 12px; margin: 8px 0; }
+  #paytable-amounts th, #paytable-amounts td { padding: 4px 2px; text-align: right; border-bottom: 1px solid rgba(255,255,255,0.08); font-family: var(--font-num); }
+  #paytable-amounts th:first-child, #paytable-amounts td:first-child { text-align: left; font-family: var(--font-ui); }
+  #paytable-amounts th { color: var(--neon-cyan); }
   #paytable-card p { font-size: 13px; line-height: 1.65; color: #e6dbf7; margin: 8px 0; }
   #paytable-card .meta { font-size: 11px; color: #9a8bb5; word-break: break-all; }
   #btn-paytable-close {
@@ -222,7 +226,8 @@
   <div id="paytable-card">
     <h2 id="paytable-title">賠率表與規則說明</h2>
     <div id="paytable-grid"></div>
-    <p><strong>連線獎金 = 下注 × 倍率 ÷ 4</strong>（四捨五入）。5 條賠付線：上／中／下橫線與兩條斜線，每條線獨立結算。</p>
+    <p><strong>連線獎金 = 下注 × 倍率 ÷ 4</strong>（四捨五入）。5 條賠付線：上／中／下橫線與兩條斜線，每條線獨立結算，同時中多條線獎金相加。下表為每條線在各下注額（10／25／50／100／250）的實際派彩：</p>
+    <table id="paytable-amounts"></table>
     <p>・任意位置兩個 777（同一條線上）：倍率 ×5<br>
        ・西部混搭（牛仔帽／警長星章／幸運馬蹄鐵任意組合連成一線）：倍率 ×2<br>
        ・飛碟散射：畫面任意 2 個以上飛碟，賠 1× 下注</p>
@@ -688,6 +693,22 @@ $('btn-refill').onclick = async () => {
 
 
 // Paytable modal (content built from the same numbers the server settles with).
+{
+  const bets = [10, 25, 50, 100, 250];
+  const rows = [
+    ...PAYTABLE.map(([, name, mult]) => [`${name} ×3`, mult]),
+    ['兩個 777（同線）', 5],
+    ['西部混搭', 2],
+  ];
+  const head = '<tr><th>線獎（倍率）</th>' + bets.map((b) => `<th>押 ${b}</th>`).join('') + '</tr>';
+  const body = rows.map(([name, mult]) =>
+    `<tr><td>${name} ×${mult}</td>` +
+    bets.map((b) => `<td>${Math.round(b * mult / 4).toLocaleString()}</td>`).join('') + '</tr>'
+  ).join('');
+  const scatter = '<tr><td>飛碟散射（2+）</td>' +
+    bets.map((b) => `<td>${b.toLocaleString()}</td>`).join('') + '</tr>';
+  $('paytable-amounts').innerHTML = head + body + scatter;
+}
 $('paytable-grid').innerHTML = PAYTABLE.map(([id, name, mult]) =>
   `<div class="pay-row"><img src="assets/sprites/${SYMBOL_TEXTURE[id]}.png" alt="${name}"><span>${name} ×3</span><b>×${mult}</b></div>`
 ).join('');
