@@ -1276,7 +1276,7 @@ async fn main() {
     let public_app = Router::new()
         .route("/healthz", get(|| async { Json(json!({ "ok": true })) }))
         .route("/api/v1/session", post(post_session))
-        .route("/api/v1/state", get(get_state))
+        .route("/api/v1/state", get(get_state).post(get_state))
         .route("/api/v1/spins", post(post_spin).get(get_history))
         .route("/api/v1/refill", post(post_refill))
         .route("/api/v1/spins/{event_id}/replay", get(get_replay))
