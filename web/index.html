@@ -115,6 +115,13 @@
     width: 100%; margin-bottom: 8px; padding: 10px; border-radius: 12px; border: 0;
     background: #2a1545; color: var(--neon-gold); font-size: 15px;
   }
+  #spin-row { display: grid; grid-template-columns: 1fr 1.25fr 1.6fr; gap: 8px; }
+  .side-btn {
+    padding: 10px 6px; border-radius: 16px; color: #fff; font-size: 16px; font-weight: 700;
+    background: var(--panel-bg); border: 1px solid rgba(0, 240, 255, 0.55);
+  }
+  .side-btn:disabled { opacity: 0.5; }
+  .side-btn.active { border-color: var(--neon-pink); color: var(--neon-pink); }
   #btn-spin {
     width: 100%; padding: 14px 10px 12px; border: 0; border-radius: 16px; color: #fff;
     background: linear-gradient(180deg, #ff5cb0, var(--neon-pink) 55%, #d10f74);
@@ -200,10 +207,14 @@
       <button type="button" class="bet-btn wide max-btn" id="btn-bet-max">最大</button>
     </div>
     <button type="button" id="btn-refill" class="hidden">補充籌碼 +1,000</button>
-    <button type="button" id="btn-spin">
-      <span id="spin-label">旋轉</span>
-      <span id="spin-hint">點擊旋轉（或按空白鍵）</span>
-    </button>
+    <div id="spin-row">
+      <button type="button" class="side-btn" id="btn-help">說明</button>
+      <button type="button" class="side-btn" id="btn-auto">旋轉50次</button>
+      <button type="button" id="btn-spin">
+        <span id="spin-label">旋轉</span>
+        <span id="spin-hint">點擊旋轉（或按空白鍵）</span>
+      </button>
+    </div>
   </div>
 </div>
 
@@ -357,29 +368,26 @@ class SlotScene extends Phaser.Scene {
       this.gridLeft + cell * (reel + 0.5),
       this.gridTop - (r.travel - r.offset) * cell,
     );
-    // Hard-clip symbols at the panel edge via texture crop: alpha
-    // edge-fading left ghost symbols visible OUTSIDE the pink frame.
+    // Edge effect: symbols squash + fade at the frame edge, anchored
+    // INSIDE the frame (texture crop shifted the origin and left
+    // squashed ghosts outside the pink frame).
     const clipTop = this.gridTop - 6;
     const clipBottom = this.gridTop + cell * 3 + 6;
     r.images.forEach((img, i) => {
-      if (resize) {
-        img.setPosition(0, (i + 0.5) * cell).setDisplaySize(cell * 0.86, cell * 0.86);
-      }
+      const baseY = (i + 0.5) * cell;
       const h = cell * 0.86;
-      const worldY = r.container.y + img.y;
-      const top = worldY - h / 2;
-      const bottom = worldY + h / 2;
-      const visTop = Math.max(top, clipTop);
-      const visBottom = Math.min(bottom, clipBottom);
+      const worldY = r.container.y + baseY;
+      const visTop = Math.max(worldY - h / 2, clipTop);
+      const visBottom = Math.min(worldY + h / 2, clipBottom);
       if (visBottom <= visTop) { img.setVisible(false); return; }
-      // Squash + fade as a symbol exits/enters: height shrinks with the
-      // visible fraction, so it melts into the frame edge instead of
-      // being guillotined by the crop alone.
       const frac = (visBottom - visTop) / h;
-      img.setVisible(true).setAlpha(0.3 + 0.7 * frac);
-      img.setDisplaySize(cell * 0.86, h * Math.max(frac, 0.08));
-      const fh = img.frame.height;
-      img.setCrop(0, (visTop - top) / h * fh, img.frame.width, (visBottom - visTop) / h * fh);
+      const displayH = h * Math.max(frac, 0.08);
+      // Clamp the squashed symbol's centre so it never crosses the edge.
+      const centre = Math.max(clipTop + displayH / 2,
+        Math.min(worldY, clipBottom - displayH / 2));
+      img.setVisible(true).setAlpha(0.15 + 0.85 * frac);
+      img.setPosition(0, baseY + (centre - worldY));
+      img.setDisplaySize(cell * 0.86, displayH);
     });
   }
   layout() {
@@ -419,14 +427,36 @@ class SlotScene extends Phaser.Scene {
       const rows = PAYLINES[win.line_index];
       if (!rows) continue;
       const pts = rows.map((row, reel) => this.cellCenter(reel, row));
-      this.lineGfx.lineStyle(4, 0x00f0ff, 0.9);
+      // Colour-code the win type so mixed lines read correctly:
+      // cyan = three of a kind, orange = western mix, gold = seven pair.
+      const colour = win.symbol_id === 'western_mix' ? 0xff9f43
+        : win.symbol_id === 'seven77' && win.match_count === 2 ? 0xffd15c
+        : 0x00f0ff;
+      this.lineGfx.lineStyle(4, colour, 0.9);
       this.lineGfx.beginPath();
       this.lineGfx.moveTo(pts[0].x, pts[0].y);
       this.lineGfx.lineTo(pts[1].x, pts[1].y);
       this.lineGfx.lineTo(pts[2].x, pts[2].y);
       this.lineGfx.strokePath();
       this.lineGfx.lineStyle(3, 0xffd15c, 0.95);
-      for (const p of pts) this.lineGfx.strokeCircle(p.x, p.y, this.cellSize * 0.42);
+      pts.forEach((p, reel) => {
+        // Seven pair: circle only the two 777s, not the odd symbol.
+        if (win.symbol_id === 'seven77' && win.match_count === 2
+            && outcome.grid[reel][rows[reel]] !== 'seven77') return;
+        this.lineGfx.strokeCircle(p.x, p.y, this.cellSize * 0.42);
+      });
+    }
+    // UFO scatter has no payline: ring every UFO in pink instead.
+    if ((outcome.scatter_win || 0) > 0) {
+      this.lineGfx.lineStyle(4, 0xff2e97, 0.95);
+      for (let reel = 0; reel < 3; reel++) {
+        for (let row = 0; row < 3; row++) {
+          if (outcome.grid[reel][row] === 'ufo') {
+            const p = this.cellCenter(reel, row);
+            this.lineGfx.strokeCircle(p.x, p.y, this.cellSize * 0.46);
+          }
+        }
+      }
     }
   }
   // Fade the previous result out when a new spin starts (no hard cut).
@@ -562,9 +592,11 @@ $('btn-bet-minus').onclick = () => setBet(betIndex - 1);
 $('btn-bet-plus').onclick = () => setBet(betIndex + 1);
 $('btn-bet-max').onclick = () => setBet(BET_STEPS.length - 1);
 
+let spinDoneResolve = null;
 async function spin() {
   if (spinning) return;
   spinning = true;
+  const donePromise = new Promise((res) => { spinDoneResolve = res; });
   $('btn-spin').disabled = true;
   if (sceneRef) sceneRef.fadePrevious();
   // Frontend bet request_id: generated per spin, reused as idempotency_key
@@ -601,6 +633,7 @@ async function spin() {
       } catch (_) { /* HUD already shows balance_after; next spin resyncs */ }
       spinning = false;
       $('btn-spin').disabled = false;
+      if (spinDoneResolve) { spinDoneResolve(true); spinDoneResolve = null; }
     };
     const countUpNumbers = () => Promise.all([
       countUp($('hud-win'), 0, o.final_total_win, o.final_total_win > 0 ? 550 : 200),
@@ -616,9 +649,28 @@ async function spin() {
     setStatus('錯誤：' + e.message + '（request_id: ' + (e.requestId || requestId) + '）', true);
     spinning = false;
     $('btn-spin').disabled = false;
+    if (spinDoneResolve) { spinDoneResolve(false); spinDoneResolve = null; }
   }
+  return donePromise;
 }
-$('btn-spin').onclick = spin;
+$('btn-spin').onclick = () => { if (!autoRemaining) spin(); };
+$('btn-help').onclick = () => $('btn-paytable').click();
+let autoRemaining = 0;
+$('btn-auto').onclick = async () => {
+  if (autoRemaining > 0) { autoRemaining = 0; return; } // tap again to stop
+  autoRemaining = 50;
+  const btn = $('btn-auto');
+  btn.classList.add('active');
+  while (autoRemaining > 0) {
+    btn.textContent = `停止（剩${autoRemaining}）`;
+    const ok = await spin();
+    if (!ok) break; // error / insufficient balance stops auto
+    autoRemaining--;
+  }
+  autoRemaining = 0;
+  btn.classList.remove('active');
+  btn.textContent = '旋轉50次';
+};
 window.addEventListener('keydown', (e) => {
   if (e.code === 'Space' && $('paytable-modal').classList.contains('hidden')) {
     e.preventDefault();
