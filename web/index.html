@@ -228,13 +228,7 @@ function setMeta() { $('meta').textContent = `player_id: ${playerId || '-'}　la
 async function api(path, opts = {}) {
   const requestId = opts.requestId || crypto.randomUUID();
   lastRequestId = requestId;
-  // Unique URL per GET: some browser/proxy cache layers ignore
-  // cache:'no-store' + Cache-Control and kept serving the first
-  // /api/v1/state response (balance frozen at 1,001) across sessions.
-  const url = (opts.method || 'GET') === 'GET'
-    ? `${path}${path.includes('?') ? '&' : '?'}_=${requestId}`
-    : path;
-  const res = await fetch(url, {
+  const res = await fetch(path, {
     method: opts.method || 'GET',
     headers: { 'Content-Type': 'application/json', 'X-Request-Id': requestId },
     body: opts.body ? JSON.stringify(opts.body) : undefined,
@@ -434,7 +428,7 @@ async function spin() {
       setStatus(o.final_total_win > 0
         ? (o.surge_triggered ? `⚡ 外星暴衝 ×${o.surge_multiplier}！贏得 ${o.final_total_win.toLocaleString()} 籌碼` : `🎉 贏得 ${o.final_total_win.toLocaleString()} 籌碼`)
         : '差一點點，再轉一次！');
-      const s = await api('/api/v1/state');
+      const s = await api('/api/v1/state', { method: 'POST', body: {} });
       applyState(s);
       spinning = false;
       $('btn-spin').disabled = false;
@@ -456,7 +450,7 @@ window.addEventListener('keydown', (e) => {
 $('btn-refill').onclick = async () => {
   try {
     await api('/api/v1/refill', { method: 'POST', body: {} });
-    applyState(await api('/api/v1/state'));
+    applyState(await api('/api/v1/state', { method: 'POST', body: {} }));
     setStatus('💰 已補充 1,000 籌碼');
   } catch (e) { setStatus('錯誤：' + e.message); }
 };
