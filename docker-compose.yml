@@ -8,6 +8,11 @@ services:
     build: .
     image: cowboy777:latest
     container_name: cowboy777
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     restart: unless-stopped
     environment:
       BIND: 0.0.0.0:8080

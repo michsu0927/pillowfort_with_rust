@@ -5,7 +5,7 @@
 //! DB: SQLite by default, PostgreSQL by changing DATABASE_URL (sqlx Any).
 
 use axum::{
-    extract::{Path, State},
+    extract::{ConnectInfo, Path, State},
     http::{header, HeaderMap, HeaderValue, Method, Request, StatusCode},
     middleware::{self, Next},
     response::{IntoResponse, Response},
@@ -19,8 +19,8 @@ use sha2::{Digest, Sha256};
 use slot_core::{RtpConfig, SpinOutcome, BET_STEPS, REFILL_AMOUNT, STARTING_CREDITS};
 use sqlx::{AnyPool, Row};
 use std::{
-    collections::HashMap,
-    net::SocketAddr,
+    collections::{HashMap, VecDeque},
+    net::{IpAddr, SocketAddr},
     sync::Arc,
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
@@ -31,6 +31,11 @@ use uuid::Uuid;
 const SESSION_COOKIE: &str = "cowboy_session";
 const REFILL_COOLDOWN_SECS: i64 = 60;
 const ADMIN_CREDIT_CAP: i64 = 1_000_000;
+/// Per-IP limits (sliding 60s window). Session creation is the abuse vector
+/// for disk growth (each anonymous player appends events), so it is tight;
+/// spins get headroom for shared NATs on top of the per-player 300ms limit.
+const SESSION_PER_IP_PER_MIN: usize = 10;
+const SPIN_PER_IP_PER_MIN: usize = 120;
 
 #[derive(Clone)]
 struct AppState {
@@ -41,6 +46,12 @@ struct AppState {
     /// multi-instance needs the PG row lock path (already used when PG).
     settle_lock: Arc<Mutex<()>>,
     last_spin: Arc<Mutex<HashMap<String, Instant>>>,
+    /// (bucket, ip) -> request instants in the last minute.
+    ip_hits: Arc<Mutex<HashMap<(&'static str, IpAddr), VecDeque<Instant>>>>,
+    /// Only trust X-Forwarded-For / X-Real-IP when TRUST_PROXY=1 (i.e. the
+    /// server sits behind our own nginx/Cloudflare). Otherwise any client
+    /// could spoof the header and rotate fake IPs past the limiter.
+    trust_proxy: bool,
     admin_token: Option<String>,
 }
 
@@ -403,12 +414,61 @@ async fn state_json(state: &AppState, player_id: &str) -> Value {
 
 // ---------- public API ----------
 
-async fn post_session(State(state): State<AppState>, headers: HeaderMap) -> Response {
+fn client_ip(state: &AppState, headers: &HeaderMap, peer: SocketAddr) -> IpAddr {
+    if state.trust_proxy {
+        if let Some(ip) = headers
+            .get("x-forwarded-for")
+            .and_then(|v| v.to_str().ok())
+            .and_then(|v| v.split(',').next())
+            .and_then(|v| v.trim().parse::<IpAddr>().ok())
+        {
+            return ip;
+        }
+        if let Some(ip) = headers
+            .get("x-real-ip")
+            .and_then(|v| v.to_str().ok())
+            .and_then(|v| v.trim().parse::<IpAddr>().ok())
+        {
+            return ip;
+        }
+    }
+    peer.ip()
+}
+
+/// Sliding-window per-IP limiter. Returns false when over the limit.
+async fn ip_allowed(state: &AppState, bucket: &'static str, ip: IpAddr, max: usize) -> bool {
+    let now = Instant::now();
+    let mut hits = state.ip_hits.lock().await;
+    // Opportunistic cleanup so the map cannot grow unboundedly.
+    if hits.len() > 10_000 {
+        hits.retain(|_, q| q.back().is_some_and(|t| now.duration_since(*t) < Duration::from_secs(60)));
+    }
+    let q = hits.entry((bucket, ip)).or_default();
+    while q.front().is_some_and(|t| now.duration_since(*t) >= Duration::from_secs(60)) {
+        q.pop_front();
+    }
+    if q.len() >= max {
+        return false;
+    }
+    q.push_back(now);
+    true
+}
+
+async fn post_session(
+    State(state): State<AppState>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+) -> Response {
     let request_id = request_id_of(&headers);
     if let Some(player_id) = player_for_session(&state, &headers).await {
         let mut body = state_json(&state, &player_id).await;
         body["request_id"] = json!(request_id);
         return Json(body).into_response();
+    }
+    // Only new-player creation is limited; existing sessions above are free.
+    let ip = client_ip(&state, &headers, peer);
+    if !ip_allowed(&state, "session", ip, SESSION_PER_IP_PER_MIN).await {
+        return err(StatusCode::TOO_MANY_REQUESTS, "rate_limited", &request_id);
     }
     match create_anonymous_player(&state, &request_id).await {
         Ok((player_id, cookie)) => {
@@ -460,6 +520,7 @@ struct SpinResponse {
 
 async fn post_spin(
     State(state): State<AppState>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
     headers: HeaderMap,
     Json(req): Json<SpinRequest>,
 ) -> Response {
@@ -500,6 +561,10 @@ async fn post_spin(
 
     // Rate limit only new spins; idempotent retries above are exempt so a
     // frontend retry after a network failure is never blocked.
+    let ip = client_ip(&state, &headers, peer);
+    if !ip_allowed(&state, "spin", ip, SPIN_PER_IP_PER_MIN).await {
+        return err(StatusCode::TOO_MANY_REQUESTS, "rate_limited", &request_id);
+    }
     {
         let mut last = state.last_spin.lock().await;
         if let Some(t) = last.get(&player_id) {
@@ -1038,6 +1103,8 @@ async fn main() {
         config,
         settle_lock: Arc::new(Mutex::new(())),
         last_spin: Arc::new(Mutex::new(HashMap::new())),
+        ip_hits: Arc::new(Mutex::new(HashMap::new())),
+        trust_proxy: std::env::var("TRUST_PROXY").is_ok_and(|v| v == "1" || v == "true"),
         admin_token: std::env::var("ADMIN_TOKEN").ok().filter(|s| !s.is_empty()),
     };
 
@@ -1085,8 +1152,8 @@ async fn main() {
     tracing::info!(%bind, %admin_bind, postgres = is_postgres, "cowboy777 server listening");
 
     tokio::select! {
-        r = axum::serve(public_listener, public_app) => { r.expect("public server"); }
-        r = axum::serve(admin_listener, admin_app) => { r.expect("admin server"); }
+        r = axum::serve(public_listener, public_app.into_make_service_with_connect_info::<SocketAddr>()) => { r.expect("public server"); }
+        r = axum::serve(admin_listener, admin_app.into_make_service_with_connect_info::<SocketAddr>()) => { r.expect("admin server"); }
     }
 }
 

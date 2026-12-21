@@ -6,15 +6,23 @@
 <title>星際牛仔 777</title>
 <script src="https://cdn.jsdelivr.net/npm/phaser@4.2.1/dist/phaser.min.js" crossorigin="anonymous"></script>
 <style>
-  body { margin:0; background:#0d071a; color:#fff4fb; font-family:'Noto Sans TC','PingFang TC','Microsoft JhengHei',sans-serif; }
-  #hud { display:flex; gap:16px; flex-wrap:wrap; align-items:center; padding:10px 14px; background:#160726; }
+  * { box-sizing:border-box; }
+  html, body { height:100%; }
+  body { margin:0; background:#0d071a; color:#fff4fb; font-family:'Noto Sans TC','PingFang TC','Microsoft JhengHei',sans-serif;
+         display:flex; flex-direction:column; height:100dvh; overflow:hidden; }
+  #hud { display:flex; gap:8px 14px; flex-wrap:wrap; align-items:center; padding:8px 14px; background:#160726; flex:none; }
   #hud b { color:#ffd15c; }
   button { background:#ff2e97; color:#fff; border:0; border-radius:10px; padding:10px 18px; font-size:16px; cursor:pointer; }
   button:disabled { opacity:.45; cursor:default; }
   button.ghost { background:#2a1545; }
-  #status { padding:8px 14px; min-height:24px; color:#00f0ff; }
-  #meta { padding:0 14px 10px; font-size:12px; color:#9a8bb5; word-break:break-all; }
-  #game { display:flex; justify-content:center; }
+  #status { padding:6px 14px; min-height:22px; color:#00f0ff; flex:none; }
+  /* Canvas area takes all remaining height so HUD + game + footer fit one
+     screen; Phaser FIT scales the 640x480 stage into this box. */
+  #game { flex:1 1 auto; min-height:0; width:100%; display:flex; justify-content:center; align-items:center; }
+  #game canvas { max-width:100%; max-height:100%; }
+  #meta { padding:2px 14px 0; font-size:11px; color:#9a8bb5; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; flex:none; }
+  #meta2 { padding:2px 14px 8px; font-size:11px; color:#9a8bb5; flex:none; }
+  @media (max-height:560px) { #meta2 { display:none; } }
 </style>
 </head>
 <body>
@@ -31,7 +39,7 @@
 <div id="status">載入中…</div>
 <div id="game"></div>
 <div id="meta"></div>
-<div id="meta2" style="padding:0 14px 14px;font-size:12px;color:#9a8bb5">本遊戲之美術與音樂由 AI 協助生成。賠率：連線獎金為下注 × 倍率 ÷ 4，飛碟散射（任意 2 個以上）賠 1× 下注並觸發外星暴衝 ×2/×3/×5。</div>
+<div id="meta2">本遊戲之美術與音樂由 AI 協助生成。賠率：連線獎金為下注 × 倍率 ÷ 4，飛碟散射（任意 2 個以上）賠 1× 下注並觸發外星暴衝 ×2/×3/×5。</div>
 <script>
 const BET_STEPS = [10, 25, 50, 100, 250];
 const SYMBOL_TEXTURE = { seven77:'sym_777', ufo:'sym_ufo', raygun:'sym_raygun', hat:'sym_hat', star:'sym_star', cactus:'sym_cactus', horseshoe:'sym_horseshoe', flask:'sym_flask' };

@@ -30,7 +30,10 @@ cargo test
 
 環境變數：`BIND`（預設 `0.0.0.0:8080`）、`ADMIN_BIND`（預設 `127.0.0.1:9093`）、
 `DATABASE_URL`（預設 `sqlite://data/game.db?mode=rwc`，換 PG 改成 `postgres://…`）、
-`ADMIN_TOKEN`（可選，管理 API 第二道驗證）、`WEB_DIR`、`RUST_LOG`。
+`ADMIN_TOKEN`（可選，管理 API 第二道驗證）、`WEB_DIR`、`RUST_LOG`、
+`TRUST_PROXY`（只在自己 nginx/Cloudflare 後面才設 `1`，讓 per-IP rate limit 讀 X-Forwarded-For；直接公開時不要設，否則可偽造 IP）。
+
+Rate limit：新建匿名 session 每 IP 每分鐘 10 次、spin 每 IP 每分鐘 120 次（外加每玩家 300ms），超過回 429。
 
 ## 管理：curl 加餘額
 
