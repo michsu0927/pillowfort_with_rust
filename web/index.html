@@ -416,14 +416,36 @@ class SlotScene extends Phaser.Scene {
       const rows = PAYLINES[win.line_index];
       if (!rows) continue;
       const pts = rows.map((row, reel) => this.cellCenter(reel, row));
-      this.lineGfx.lineStyle(4, 0x00f0ff, 0.9);
+      // Colour-code the win type so mixed lines read correctly:
+      // cyan = three of a kind, orange = western mix, gold = seven pair.
+      const colour = win.symbol_id === 'western_mix' ? 0xff9f43
+        : win.symbol_id === 'seven77' && win.match_count === 2 ? 0xffd15c
+        : 0x00f0ff;
+      this.lineGfx.lineStyle(4, colour, 0.9);
       this.lineGfx.beginPath();
       this.lineGfx.moveTo(pts[0].x, pts[0].y);
       this.lineGfx.lineTo(pts[1].x, pts[1].y);
       this.lineGfx.lineTo(pts[2].x, pts[2].y);
       this.lineGfx.strokePath();
       this.lineGfx.lineStyle(3, 0xffd15c, 0.95);
-      for (const p of pts) this.lineGfx.strokeCircle(p.x, p.y, this.cellSize * 0.42);
+      pts.forEach((p, reel) => {
+        // Seven pair: circle only the two 777s, not the odd symbol.
+        if (win.symbol_id === 'seven77' && win.match_count === 2
+            && outcome.grid[reel][rows[reel]] !== 'seven77') return;
+        this.lineGfx.strokeCircle(p.x, p.y, this.cellSize * 0.42);
+      });
+    }
+    // UFO scatter has no payline: ring every UFO in pink instead.
+    if ((outcome.scatter_win || 0) > 0) {
+      this.lineGfx.lineStyle(4, 0xff2e97, 0.95);
+      for (let reel = 0; reel < 3; reel++) {
+        for (let row = 0; row < 3; row++) {
+          if (outcome.grid[reel][row] === 'ufo') {
+            const p = this.cellCenter(reel, row);
+            this.lineGfx.strokeCircle(p.x, p.y, this.cellSize * 0.46);
+          }
+        }
+      }
     }
   }
   // Fade the previous result out when a new spin starts (no hard cut).
