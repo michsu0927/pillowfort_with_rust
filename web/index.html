@@ -228,7 +228,13 @@ function setMeta() { $('meta').textContent = `player_id: ${playerId || '-'}　la
 async function api(path, opts = {}) {
   const requestId = opts.requestId || crypto.randomUUID();
   lastRequestId = requestId;
-  const res = await fetch(path, {
+  // Unique URL per GET: some browser/proxy cache layers ignore
+  // cache:'no-store' + Cache-Control and kept serving the first
+  // /api/v1/state response (balance frozen at 1,001) across sessions.
+  const url = (opts.method || 'GET') === 'GET'
+    ? `${path}${path.includes('?') ? '&' : '?'}_=${requestId}`
+    : path;
+  const res = await fetch(url, {
     method: opts.method || 'GET',
     headers: { 'Content-Type': 'application/json', 'X-Request-Id': requestId },
     body: opts.body ? JSON.stringify(opts.body) : undefined,
