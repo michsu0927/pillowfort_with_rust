@@ -76,12 +76,6 @@ curl http://127.0.0.1:9093/internal/admin/players/<player_id>/spins/latest/repla
 
 產生的 GIF 會快取在 `REPLAY_CACHE_DIR`（預設 `data/replays/`），同一局第二次直接回快取。
 
-## 玩法
-
-底部三顆按鈕：**說明**（賠率表，含押 10/25/50/100/250 每條線實際派彩）、
-**旋轉50次**（自動連轉，再按一次停止）、**旋轉**（單次，或按空白鍵）。
-連線顏色：青＝三同、橘＝西部混搭、金＝雙 777、粉紅圈＝飛碟散射。
-
 ## 設計要點
 
 - **匿名 session**：HttpOnly cookie，DB 只存 token hash；清 cookie = 新玩家
