@@ -1,0 +1,12 @@
+[package]
+name = "slot-render"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+slot-core = { path = "../slot-core" }
+image = { version = "0.25", default-features = false, features = ["png"] }
+imageproc = { version = "0.25", default-features = false }
+gif = "0.13"
+ab_glyph = "0.2"

@@ -57,6 +57,24 @@ Linux/macOS 把 `curl.exe` 換成 `curl` 即可。
 
 設了 `ADMIN_TOKEN` 時加 header `-H 'X-Admin-Token: <token>'`。
 
+## 回放 GIF：curl 產生
+
+某一局的表演可由 server 依 event log 重演成 GIF（540×960、約 2.4 秒），
+產生前會用 RNG seed 重算驗證 outcome。只掛 admin loopback，public port 沒有。
+
+```powershell
+# Windows PowerShell：指定 event_id（spin response 裡有），或用 latest 拿最近一局
+curl.exe http://127.0.0.1:9093/internal/admin/players/<player_id>/spins/<event_id>/replay.gif -o replay.gif
+curl.exe http://127.0.0.1:9093/internal/admin/players/<player_id>/spins/latest/replay.gif -o replay.gif
+```
+
+```bash
+# Linux/macOS
+curl http://127.0.0.1:9093/internal/admin/players/<player_id>/spins/latest/replay.gif -o replay.gif
+```
+
+產生的 GIF 會快取在 `REPLAY_CACHE_DIR`（預設 `data/replays/`），同一局第二次直接回快取。
+
 ## 設計要點
 
 - **匿名 session**：HttpOnly cookie，DB 只存 token hash；清 cookie = 新玩家
@@ -73,6 +91,7 @@ Linux/macOS 把 `curl.exe` 換成 `curl` 即可。
 
 ```
 crates/slot-core/    evaluator、RTP config、RNG、模擬（純邏輯）
+crates/slot-render/  回放 GIF 渲染（outcome → 動畫 GIF，純函式）
 crates/slot-server/  Axum API、匿名 session、event log、admin loopback
 web/                 Phaser 前端（素材複製自 p1，AI 生成標註在頁面下方）
 Dockerfile           multi-stage Rust build

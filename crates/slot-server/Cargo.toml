@@ -6,6 +6,7 @@ license.workspace = true
 
 [dependencies]
 slot-core = { path = "../slot-core" }
+slot-render = { path = "../slot-render" }
 axum = "0.8"
 tokio = { version = "1", features = ["full"] }
 serde = { version = "1", features = ["derive"] }
