@@ -86,7 +86,3 @@ MIT — see [LICENSE](LICENSE). Third-party notices are in
 [LICENSES.txt](LICENSES.txt) (Phaser MIT; fonts under SIL OFL 1.1, see
 `web/assets/fonts/OFL.txt`).
 
-> Note: binary assets under `web/assets/` (PNG/MP3/TTF) are not included in
-> the GitHub connector snapshot push, which only supports UTF-8 text files.
-> Copy them from the original Pillowfort export into `web/assets/` before
-> running, or push them with regular git.
