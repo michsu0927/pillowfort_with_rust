@@ -151,6 +151,7 @@
     .hud-label { font-size: 13px; }
     .hud-value { font-size: 24px; }
     .icon-btn { min-width: 76px; font-size: 15px; }
+    .icon-btn br { display: none; }
     #surge-row { font-size: 13px; }
     #surge-bar { height: 12px; }
     #status-strip { font-size: 16px; padding: 8px 20px; }
@@ -356,18 +357,29 @@ class SlotScene extends Phaser.Scene {
       this.gridLeft + cell * (reel + 0.5),
       this.gridTop - (r.travel - r.offset) * cell,
     );
-    const gridBottom = this.gridTop + cell * 3;
+    // Hard-clip symbols at the panel edge via texture crop: alpha
+    // edge-fading left ghost symbols visible OUTSIDE the pink frame.
+    const clipTop = this.gridTop - 6;
+    const clipBottom = this.gridTop + cell * 3 + 6;
     r.images.forEach((img, i) => {
       if (resize) {
         img.setPosition(0, (i + 0.5) * cell).setDisplaySize(cell * 0.86, cell * 0.86);
       }
-      // Cull symbols outside the panel; fade the partially-visible ones
-      // at the top/bottom edges so scrolling in/out stays smooth.
+      const h = cell * 0.86;
       const worldY = r.container.y + img.y;
-      const half = cell * 0.43;
-      const overlap = Math.min(worldY + half, gridBottom) - Math.max(worldY - half, this.gridTop);
-      const frac = Math.max(0, Math.min(1, overlap / (half * 2)));
-      img.setVisible(frac > 0).setAlpha(frac);
+      const top = worldY - h / 2;
+      const bottom = worldY + h / 2;
+      const visTop = Math.max(top, clipTop);
+      const visBottom = Math.min(bottom, clipBottom);
+      if (visBottom <= visTop) { img.setVisible(false); return; }
+      // Squash + fade as a symbol exits/enters: height shrinks with the
+      // visible fraction, so it melts into the frame edge instead of
+      // being guillotined by the crop alone.
+      const frac = (visBottom - visTop) / h;
+      img.setVisible(true).setAlpha(0.3 + 0.7 * frac);
+      img.setDisplaySize(cell * 0.86, h * Math.max(frac, 0.08));
+      const fh = img.frame.height;
+      img.setCrop(0, (visTop - top) / h * fh, img.frame.width, (visBottom - visTop) / h * fh);
     });
   }
   layout() {
