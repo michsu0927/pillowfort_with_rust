@@ -36,18 +36,21 @@ cargo test
 
 player_id 在遊戲畫面下方，或 `GET /api/v1/state` 回傳裡。
 
-```bash
+Windows PowerShell 請用 `curl.exe`（`curl` 是 Invoke-WebRequest 的別名，參數不相容），
+而且 PowerShell 不支援 `\` 換行，所以下面寫成一行：
+
+```powershell
 # 查餘額
-curl http://127.0.0.1:9093/internal/admin/players/<player_id>
+curl.exe http://127.0.0.1:9093/internal/admin/players/<player_id>
 
 # 加餘額（request_id 自動產生；amount 可負）
-curl -X POST http://127.0.0.1:9093/internal/admin/players/<player_id>/credits \
-  -H 'Content-Type: application/json' \
-  -d '{"amount":10000,"reason":"manual top-up"}'
+curl.exe -X POST http://127.0.0.1:9093/internal/admin/players/<player_id>/credits -H "Content-Type: application/json" -d '{\"amount\":10000,\"reason\":\"manual top-up\"}'
 
 # 回放驗證：hash chain + 由 event 重建餘額與 projection 核對
-curl http://127.0.0.1:9093/internal/admin/players/<player_id>/replay-verify
+curl.exe http://127.0.0.1:9093/internal/admin/players/<player_id>/replay-verify
 ```
+
+Linux/macOS 把 `curl.exe` 換成 `curl` 即可。
 
 設了 `ADMIN_TOKEN` 時加 header `-H 'X-Admin-Token: <token>'`。
 
