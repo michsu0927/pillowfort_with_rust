@@ -357,29 +357,26 @@ class SlotScene extends Phaser.Scene {
       this.gridLeft + cell * (reel + 0.5),
       this.gridTop - (r.travel - r.offset) * cell,
     );
-    // Hard-clip symbols at the panel edge via texture crop: alpha
-    // edge-fading left ghost symbols visible OUTSIDE the pink frame.
+    // Edge effect: symbols squash + fade at the frame edge, anchored
+    // INSIDE the frame (texture crop shifted the origin and left
+    // squashed ghosts outside the pink frame).
     const clipTop = this.gridTop - 6;
     const clipBottom = this.gridTop + cell * 3 + 6;
     r.images.forEach((img, i) => {
-      if (resize) {
-        img.setPosition(0, (i + 0.5) * cell).setDisplaySize(cell * 0.86, cell * 0.86);
-      }
+      const baseY = (i + 0.5) * cell;
       const h = cell * 0.86;
-      const worldY = r.container.y + img.y;
-      const top = worldY - h / 2;
-      const bottom = worldY + h / 2;
-      const visTop = Math.max(top, clipTop);
-      const visBottom = Math.min(bottom, clipBottom);
+      const worldY = r.container.y + baseY;
+      const visTop = Math.max(worldY - h / 2, clipTop);
+      const visBottom = Math.min(worldY + h / 2, clipBottom);
       if (visBottom <= visTop) { img.setVisible(false); return; }
-      // Squash + fade as a symbol exits/enters: height shrinks with the
-      // visible fraction, so it melts into the frame edge instead of
-      // being guillotined by the crop alone.
       const frac = (visBottom - visTop) / h;
-      img.setVisible(true).setAlpha(0.3 + 0.7 * frac);
-      img.setDisplaySize(cell * 0.86, h * Math.max(frac, 0.08));
-      const fh = img.frame.height;
-      img.setCrop(0, (visTop - top) / h * fh, img.frame.width, (visBottom - visTop) / h * fh);
+      const displayH = h * Math.max(frac, 0.08);
+      // Clamp the squashed symbol's centre so it never crosses the edge.
+      const centre = Math.max(clipTop + displayH / 2,
+        Math.min(worldY, clipBottom - displayH / 2));
+      img.setVisible(true).setAlpha(0.15 + 0.85 * frac);
+      img.setPosition(0, baseY + (centre - worldY));
+      img.setDisplaySize(cell * 0.86, displayH);
     });
   }
   layout() {
