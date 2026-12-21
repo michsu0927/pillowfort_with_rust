@@ -1,0 +1,27 @@
+# 星際牛仔 777 — GCP 部署用（直接拉取 Docker Hub SQLite 版 image）
+#   docker compose -f docker-compose-gcp.yml pull
+#   docker compose -f docker-compose-gcp.yml up -d
+# Game:  http://<GCP_EXTERNAL_IP>:8080
+# Admin: curl http://127.0.0.1:9093/internal/admin/players/<player_id>
+#        (published on host loopback only — do not change to 9093:9093)
+services:
+  app:
+    image: michsu/cowboy777:sqlite
+    container_name: cowboy777
+    restart: unless-stopped
+    environment:
+      BIND: 0.0.0.0:8080
+      # Inside the container the admin listener binds all interfaces so the
+      # port mapping below works; the mapping restricts it to host loopback.
+      ADMIN_BIND: 0.0.0.0:9093
+      DATABASE_URL: ${DATABASE_URL:-sqlite:///data/game.db?mode=rwc}
+      ADMIN_TOKEN: ${ADMIN_TOKEN:-}
+      RUST_LOG: ${RUST_LOG:-slot_server=info}
+    ports:
+      - "8080:8080"
+      - "127.0.0.1:9093:9093"
+    volumes:
+      - game-data:/data
+
+volumes:
+  game-data:
