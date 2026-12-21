@@ -45,7 +45,7 @@
   /* ---- Top HUD: pills and buttons share one height, never wrap ---- */
   #top-hud {
     display: flex; align-items: stretch; gap: 6px; width: 100%;
-    max-width: 960px; margin: 0 auto; height: 54px; flex: none;
+    max-width: 620px; margin: 0 auto; height: 54px; flex: none;
   }
   .hud-pill {
     flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; justify-content: center;
@@ -60,7 +60,7 @@
   }
   .hud-pill.gold .hud-value { color: var(--neon-gold); }
   .icon-btn {
-    flex: 0 0 auto; min-width: 52px; padding: 4px 6px; border-radius: 12px;
+    flex: 0 0 auto; min-width: 56px; padding: 4px 8px; white-space: nowrap; border-radius: 12px;
     background: var(--panel-bg); color: #fff; border: 1px solid rgba(255, 46, 151, 0.65);
     font-size: 13px; line-height: 1.25;
   }
@@ -68,7 +68,7 @@
 
   /* Surge (energy) bar under the HUD */
   #surge-wrap {
-    width: 100%; max-width: 960px; margin: 6px auto 0; flex: none;
+    width: 100%; max-width: 620px; margin: 6px auto 0; flex: none;
     display: flex; align-items: center; gap: 8px; font-size: 11px; color: #cbb8e8;
   }
   #surge-track {
@@ -83,7 +83,7 @@
   #surge-value { font-family: var(--font-num); color: var(--neon-cyan); min-width: 38px; text-align: right; }
 
   /* ---- Bottom deck ---- */
-  #bottom-deck { width: 100%; max-width: 960px; margin: 0 auto; flex: none; }
+  #bottom-deck { width: 100%; max-width: 620px; margin: 0 auto; flex: none; }
   #status-strip {
     margin: 0 auto 8px; width: fit-content; max-width: 100%; text-align: center;
     padding: 6px 16px; border-radius: 999px; font-size: clamp(13px, 3.8vw, 16px);
@@ -143,6 +143,19 @@
   #btn-paytable-close {
     width: 100%; margin-top: 12px; padding: 12px; border: 0; border-radius: 12px;
     background: var(--neon-pink); color: #fff; font-size: 16px; font-family: var(--font-ui); cursor: pointer;
+  }
+
+  /* Desktop: same column as the panel, larger type, roomier controls. */
+  @media (min-width: 700px) {
+    #hud { height: 64px; gap: 8px; }
+    .hud-label { font-size: 13px; }
+    .hud-value { font-size: 24px; }
+    .icon-btn { min-width: 76px; font-size: 15px; }
+    #surge-row { font-size: 13px; }
+    #surge-bar { height: 12px; }
+    #status-strip { font-size: 16px; padding: 8px 20px; }
+    #bet-row { height: 58px; }
+    #spin-label { font-size: 34px; }
   }
 </style>
 </head>
