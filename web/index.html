@@ -312,10 +312,9 @@ class SlotScene extends Phaser.Scene {
       this.reels.push({ container, images: [], strip: initial[reel].slice(), offset: 0, travel: 0 });
       this.buildStrip(reel);
     }
-    // Clip strips to the grid rectangle so symbols scroll in/out of view.
-    this.maskGfx = this.make.graphics({ x: 0, y: 0 }, false);
-    const mask = this.maskGfx.createGeometryMask();
-    for (const r of this.reels) r.container.setMask(mask);
+    // NOTE: geometry masks on containers did not clip in Phaser 4 here
+    // (strip symbols leaked below the panel), so positionStrip() culls
+    // and edge-fades symbols outside the grid rectangle instead.
     // Win banner sits ABOVE the grid, never covering the top row of reels.
     this.banner = this.add.text(0, 0, '', {
       fontFamily: "'ChakraPetch','Noto Sans TC',sans-serif",
@@ -344,11 +343,19 @@ class SlotScene extends Phaser.Scene {
       this.gridLeft + cell * (reel + 0.5),
       this.gridTop - (r.travel - r.offset) * cell,
     );
-    if (resize) {
-      r.images.forEach((img, i) => {
+    const gridBottom = this.gridTop + cell * 3;
+    r.images.forEach((img, i) => {
+      if (resize) {
         img.setPosition(0, (i + 0.5) * cell).setDisplaySize(cell * 0.86, cell * 0.86);
-      });
-    }
+      }
+      // Cull symbols outside the panel; fade the partially-visible ones
+      // at the top/bottom edges so scrolling in/out stays smooth.
+      const worldY = r.container.y + img.y;
+      const half = cell * 0.43;
+      const overlap = Math.min(worldY + half, gridBottom) - Math.max(worldY - half, this.gridTop);
+      const frac = Math.max(0, Math.min(1, overlap / (half * 2)));
+      img.setVisible(frac > 0).setAlpha(frac);
+    });
   }
   layout() {
     const w = this.scale.width, h = this.scale.height;
@@ -368,9 +375,6 @@ class SlotScene extends Phaser.Scene {
     this.panel.lineStyle(2, 0xff2e97, 0.65);
     this.panel.fillRoundedRect(this.gridLeft - 12, this.gridTop - 12, gridW + 24, gridH + 24, 18);
     this.panel.strokeRoundedRect(this.gridLeft - 12, this.gridTop - 12, gridW + 24, gridH + 24, 18);
-    this.maskGfx.clear();
-    this.maskGfx.fillStyle(0xffffff);
-    this.maskGfx.fillRect(this.gridLeft - 6, this.gridTop - 6, gridW + 12, gridH + 12);
     // Offsets are in cell units, so a resize mid-spin just re-renders the
     // same animation state at the new size.
     for (let reel = 0; reel < 3; reel++) this.positionStrip(reel);
