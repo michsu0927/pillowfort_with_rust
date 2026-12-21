@@ -2,47 +2,219 @@
 <html lang="zh-Hant-TW">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
 <title>星際牛仔 777</title>
 <script src="https://cdn.jsdelivr.net/npm/phaser@4.2.1/dist/phaser.min.js" crossorigin="anonymous"></script>
 <style>
-  * { box-sizing:border-box; }
-  html, body { height:100%; }
-  body { margin:0; background:#0d071a; color:#fff4fb; font-family:'Noto Sans TC','PingFang TC','Microsoft JhengHei',sans-serif;
-         display:flex; flex-direction:column; height:100dvh; overflow:hidden; }
-  #hud { display:flex; gap:8px 14px; flex-wrap:wrap; align-items:center; padding:8px 14px; background:#160726; flex:none; }
-  #hud b { color:#ffd15c; }
-  button { background:#ff2e97; color:#fff; border:0; border-radius:10px; padding:10px 18px; font-size:16px; cursor:pointer; }
-  button:disabled { opacity:.45; cursor:default; }
-  button.ghost { background:#2a1545; }
-  #status { padding:6px 14px; min-height:22px; color:#00f0ff; flex:none; }
-  /* Canvas area takes all remaining height so HUD + game + footer fit one
-     screen; Phaser FIT scales the 640x480 stage into this box. */
-  #game { flex:1 1 auto; min-height:0; width:100%; display:flex; justify-content:center; align-items:center; }
-  #game canvas { max-width:100%; max-height:100%; }
-  #meta { padding:2px 14px 0; font-size:11px; color:#9a8bb5; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; flex:none; }
-  #meta2 { padding:2px 14px 8px; font-size:11px; color:#9a8bb5; flex:none; }
-  @media (max-height:560px) { #meta2 { display:none; } }
+  @font-face {
+    font-family: 'ChakraPetch';
+    src: url('assets/fonts/ChakraPetch-Bold.ttf') format('truetype');
+    font-weight: 700; font-display: swap;
+  }
+  @font-face {
+    font-family: 'SpaceMono';
+    src: url('assets/fonts/SpaceMono-Bold.ttf') format('truetype');
+    font-weight: 700; font-display: swap;
+  }
+  :root {
+    --neon-pink: #ff2e97;
+    --neon-cyan: #00f0ff;
+    --neon-gold: #ffd15c;
+    --panel-bg: rgba(18, 10, 28, 0.88);
+    --font-ui: 'ChakraPetch', 'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif;
+    --font-num: 'SpaceMono', 'ChakraPetch', monospace;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body {
+    margin: 0; padding: 0; width: 100vw; height: 100dvh; overflow: hidden;
+    background: #0d071a; font-family: var(--font-ui); color: #fff6f9;
+    user-select: none; -webkit-user-select: none;
+  }
+  /* Full-screen Phaser stage; HUD is a DOM overlay on top of it. */
+  #game-container { position: fixed; inset: 0; width: 100vw; height: 100dvh; overflow: hidden; }
+  #game-container canvas { display: block; touch-action: none; }
+  #ui-root {
+    position: fixed; inset: 0; z-index: 10; pointer-events: none;
+    display: flex; flex-direction: column; justify-content: space-between;
+    padding: max(10px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right))
+             max(10px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+  }
+  #ui-root button { pointer-events: auto; font-family: var(--font-ui); cursor: pointer; }
+  .hidden { display: none !important; }
+
+  /* ---- Top HUD: pills and buttons share one height, never wrap ---- */
+  #top-hud {
+    display: flex; align-items: stretch; gap: 6px; width: 100%;
+    max-width: 960px; margin: 0 auto; height: 54px; flex: none;
+  }
+  .hud-pill {
+    flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; justify-content: center;
+    padding: 4px 8px; border-radius: 12px; background: var(--panel-bg);
+    border: 1px solid rgba(0, 240, 255, 0.45);
+  }
+  .hud-pill.gold { border-color: rgba(255, 209, 92, 0.7); }
+  .hud-label { font-size: 11px; line-height: 1.1; color: #cbb8e8; white-space: nowrap; }
+  .hud-value {
+    font-family: var(--font-num); font-size: clamp(15px, 4.6vw, 22px); line-height: 1.15;
+    color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .hud-pill.gold .hud-value { color: var(--neon-gold); }
+  .icon-btn {
+    flex: 0 0 auto; min-width: 52px; padding: 4px 6px; border-radius: 12px;
+    background: var(--panel-bg); color: #fff; border: 1px solid rgba(255, 46, 151, 0.65);
+    font-size: 13px; line-height: 1.25;
+  }
+  .icon-btn.cyan { border-color: rgba(0, 240, 255, 0.55); }
+
+  /* Surge (energy) bar under the HUD */
+  #surge-wrap {
+    width: 100%; max-width: 960px; margin: 6px auto 0; flex: none;
+    display: flex; align-items: center; gap: 8px; font-size: 11px; color: #cbb8e8;
+  }
+  #surge-track {
+    flex: 1; height: 10px; border-radius: 6px; overflow: hidden;
+    background: rgba(18, 10, 28, 0.85); border: 1px solid rgba(0, 240, 255, 0.4);
+  }
+  #surge-fill {
+    height: 100%; width: 0%;
+    background: linear-gradient(90deg, #7b2ff7, var(--neon-pink), var(--neon-gold));
+    transition: width 0.4s ease;
+  }
+  #surge-value { font-family: var(--font-num); color: var(--neon-cyan); min-width: 38px; text-align: right; }
+
+  /* ---- Bottom deck ---- */
+  #bottom-deck { width: 100%; max-width: 960px; margin: 0 auto; flex: none; }
+  #status-strip {
+    margin: 0 auto 8px; width: fit-content; max-width: 100%; text-align: center;
+    padding: 6px 16px; border-radius: 999px; font-size: clamp(13px, 3.8vw, 16px);
+    color: #06121f; font-weight: 700;
+    background: linear-gradient(90deg, var(--neon-cyan), #7dd7ff, var(--neon-pink));
+  }
+  #bet-row { display: flex; gap: 6px; align-items: stretch; margin-bottom: 8px; height: 52px; }
+  .bet-btn {
+    flex: 0 0 52px; border-radius: 12px; border: 1px solid rgba(0, 240, 255, 0.55);
+    background: var(--panel-bg); color: #fff; font-size: 20px;
+  }
+  .bet-btn.wide { flex: 0 0 58px; font-size: 14px; }
+  .bet-btn.max-btn { border-color: rgba(255, 209, 92, 0.7); color: var(--neon-gold); }
+  #bet-display {
+    flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; justify-content: center;
+    align-items: center; border-radius: 12px; background: var(--panel-bg);
+    border: 1px solid rgba(255, 209, 92, 0.7);
+  }
+  #bet-display .hud-value { color: var(--neon-gold); }
+  #btn-refill {
+    width: 100%; margin-bottom: 8px; padding: 10px; border-radius: 12px; border: 0;
+    background: #2a1545; color: var(--neon-gold); font-size: 15px;
+  }
+  #btn-spin {
+    width: 100%; padding: 14px 10px 12px; border: 0; border-radius: 16px; color: #fff;
+    background: linear-gradient(180deg, #ff5cb0, var(--neon-pink) 55%, #d10f74);
+    box-shadow: 0 0 22px rgba(255, 46, 151, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.5);
+  }
+  #btn-spin:disabled { opacity: 0.5; cursor: default; box-shadow: none; }
+  #spin-label { display: block; font-size: clamp(24px, 7vw, 34px); font-weight: 700; line-height: 1.1; letter-spacing: 0.2em; }
+  #spin-hint { display: block; font-size: 11px; opacity: 0.85; margin-top: 2px; }
+
+  /* ---- Paytable modal ---- */
+  #paytable-modal {
+    position: fixed; inset: 0; z-index: 20; display: flex; align-items: center; justify-content: center;
+    background: rgba(5, 2, 14, 0.72); padding: 16px;
+  }
+  #paytable-card {
+    width: 100%; max-width: 520px; max-height: 88dvh; overflow-y: auto;
+    background: #160726; border: 1px solid rgba(0, 240, 255, 0.5); border-radius: 18px; padding: 18px;
+  }
+  #paytable-card h2 { margin: 0 0 10px; font-size: 20px; color: var(--neon-gold); }
+  #paytable-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 14px; margin-bottom: 12px; }
+  .pay-row { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+  .pay-row img { width: 34px; height: 34px; object-fit: contain; }
+  .pay-row b { margin-left: auto; font-family: var(--font-num); color: var(--neon-gold); }
+  #paytable-card p { font-size: 13px; line-height: 1.65; color: #e6dbf7; margin: 8px 0; }
+  #paytable-card .meta { font-size: 11px; color: #9a8bb5; word-break: break-all; }
+  #btn-paytable-close {
+    width: 100%; margin-top: 12px; padding: 12px; border: 0; border-radius: 12px;
+    background: var(--neon-pink); color: #fff; font-size: 16px; font-family: var(--font-ui); cursor: pointer;
+  }
 </style>
 </head>
 <body>
-<div id="hud">
-  <span>籌碼 <b id="credits">-</b></span>
-  <span>能量 <b id="surge">-</b>%</span>
-  <span>下注 <b id="bet">25</b></span>
-  <button class="ghost" id="bet-minus">-</button>
-  <button class="ghost" id="bet-plus">+</button>
-  <button id="spin">旋轉</button>
-  <button class="ghost" id="refill" hidden>補充籌碼 +1,000</button>
-  <button class="ghost" id="history">歷史/回放</button>
+<div id="game-container"></div>
+
+<div id="ui-root">
+  <div>
+    <div id="top-hud">
+      <div class="hud-pill gold">
+        <span class="hud-label">籌碼餘額</span>
+        <span class="hud-value" id="hud-credits">-</span>
+      </div>
+      <div class="hud-pill">
+        <span class="hud-label">本次贏得</span>
+        <span class="hud-value" id="hud-win">0</span>
+      </div>
+      <div class="hud-pill">
+        <span class="hud-label">最高紀錄</span>
+        <span class="hud-value" id="hud-best">-</span>
+      </div>
+      <button type="button" class="icon-btn cyan" id="btn-paytable" aria-label="賠率表">賠率<br>表</button>
+      <button type="button" class="icon-btn" id="btn-mute" aria-label="音效開關">音效<br><span id="mute-state">關</span></button>
+    </div>
+    <div id="surge-wrap">
+      <span>外星能量</span>
+      <div id="surge-track"><div id="surge-fill"></div></div>
+      <span id="surge-value">-%</span>
+    </div>
+  </div>
+
+  <div id="bottom-deck">
+    <div id="status-strip">載入中…</div>
+    <div id="bet-row">
+      <button type="button" class="bet-btn" id="btn-bet-minus" aria-label="減少下注">−</button>
+      <div id="bet-display">
+        <span class="hud-label">下注額</span>
+        <span class="hud-value" id="hud-bet">25</span>
+      </div>
+      <button type="button" class="bet-btn" id="btn-bet-plus" aria-label="增加下注">+</button>
+      <button type="button" class="bet-btn wide max-btn" id="btn-bet-max">最大</button>
+      <button type="button" class="bet-btn wide" id="btn-history">歷史</button>
+    </div>
+    <button type="button" id="btn-refill" class="hidden">補充籌碼 +1,000</button>
+    <button type="button" id="btn-spin">
+      <span id="spin-label">旋轉</span>
+      <span id="spin-hint">點擊旋轉（或按空白鍵）</span>
+    </button>
+  </div>
 </div>
-<div id="status">載入中…</div>
-<div id="game"></div>
-<div id="meta"></div>
-<div id="meta2">本遊戲之美術與音樂由 AI 協助生成。賠率：連線獎金為下注 × 倍率 ÷ 4，飛碟散射（任意 2 個以上）賠 1× 下注並觸發外星暴衝 ×2/×3/×5。</div>
+
+<div id="paytable-modal" class="hidden" role="dialog" aria-modal="true" aria-labelledby="paytable-title">
+  <div id="paytable-card">
+    <h2 id="paytable-title">賠率表與規則說明</h2>
+    <div id="paytable-grid"></div>
+    <p><strong>連線獎金 = 下注 × 倍率 ÷ 4</strong>（四捨五入）。5 條賠付線：上／中／下橫線與兩條斜線，每條線獨立結算。</p>
+    <p>・任意位置兩個 777（同一條線上）：倍率 ×5<br>
+       ・西部混搭（牛仔帽／警長星章／幸運馬蹄鐵任意組合連成一線）：倍率 ×2<br>
+       ・飛碟散射：畫面任意 2 個以上飛碟，賠 1× 下注</p>
+    <p><strong>⚡ 外星能量暴衝：</strong>每次旋轉累積能量（基礎 +8，每個飛碟 +10、每把電漿左輪 +5）。中獎時若能量集滿 100%、出現 2 個以上飛碟，或隨機觸發（8%），本次獎金加乘 ×2 / ×3 / ×5，能量歸零。</p>
+    <p>餘額、下注結算與開獎結果皆由伺服器決定並記錄，可由歷史紀錄回放驗證。</p>
+    <p class="meta">本遊戲之美術與音樂由 AI 協助生成。</p>
+    <p class="meta" id="meta">player_id: -　last_request_id: -</p>
+    <button type="button" id="btn-paytable-close">關閉</button>
+  </div>
+</div>
+
+<audio id="bgm" src="assets/audio/bgm_space_cowboy.mp3" loop preload="none"></audio>
+
 <script>
 const BET_STEPS = [10, 25, 50, 100, 250];
 const SYMBOL_TEXTURE = { seven77:'sym_777', ufo:'sym_ufo', raygun:'sym_raygun', hat:'sym_hat', star:'sym_star', cactus:'sym_cactus', horseshoe:'sym_horseshoe', flask:'sym_flask' };
+// Mirrors crates/slot-core SYMBOLS payout3 + RtpConfig v1 (divisor 4).
+const PAYTABLE = [
+  ['seven77', '霓虹 777', 50], ['ufo', '外星飛碟', 25], ['raygun', '電漿左輪', 18],
+  ['hat', '霓虹牛仔帽', 12], ['star', '警長星章', 10], ['cactus', '霓虹仙人掌', 6],
+  ['horseshoe', '幸運馬蹄鐵', 5], ['flask', '電漿酒壺', 4],
+];
+// Paylines as [row on reel0, row on reel1, row on reel2]; index = line_index.
+const PAYLINES = [[1,1,1], [0,0,0], [2,2,2], [0,1,2], [2,1,0]];
 let betIndex = 1;
 let playerId = null;
 let spinning = false;
@@ -50,8 +222,8 @@ let sceneRef = null;
 let lastRequestId = null;
 
 const $ = (id) => document.getElementById(id);
-function setStatus(t) { $('status').textContent = t; }
-function setMeta() { $('meta').textContent = `player_id: ${playerId || '-'}  last_request_id: ${lastRequestId || '-'}`; }
+function setStatus(t) { $('status-strip').textContent = t; }
+function setMeta() { $('meta').textContent = `player_id: ${playerId || '-'}　last_request_id: ${lastRequestId || '-'}`; }
 
 // Every frontend request carries an auto-generated request_id.
 async function api(path, opts = {}) {
@@ -72,39 +244,104 @@ async function api(path, opts = {}) {
 
 function applyState(s) {
   playerId = s.player_id;
-  $('credits').textContent = s.credits.toLocaleString();
-  $('surge').textContent = s.surge_charge;
-  $('refill').hidden = s.credits >= BET_STEPS[0];
+  $('hud-credits').textContent = s.credits.toLocaleString();
+  $('hud-best').textContent = (s.best_win ?? 0).toLocaleString();
+  const charge = Math.max(0, Math.min(100, s.surge_charge ?? 0));
+  $('surge-fill').style.width = charge + '%';
+  $('surge-value').textContent = charge + '%';
+  $('btn-refill').classList.toggle('hidden', s.credits >= BET_STEPS[0]);
   setMeta();
 }
 
 class SlotScene extends Phaser.Scene {
   preload() {
     this.load.image('bg', 'assets/backgrounds/desert_night.png');
-    for (const [id, key] of Object.entries(SYMBOL_TEXTURE)) {
+    for (const key of Object.values(SYMBOL_TEXTURE)) {
       this.load.image(key, `assets/sprites/${key}.png`);
     }
   }
   create() {
     sceneRef = this;
-    this.add.image(320, 240, 'bg').setDisplaySize(640, 480).setAlpha(0.55);
+    this.bg = this.add.image(0, 0, 'bg').setOrigin(0.5).setAlpha(0.55);
+    this.panel = this.add.graphics();
+    this.lineGfx = this.add.graphics();
     this.cells = [];
     const initial = [['hat','seven77','cactus'],['star','seven77','horseshoe'],['raygun','ufo','flask']];
     for (let reel = 0; reel < 3; reel++) {
       this.cells.push([]);
       for (let row = 0; row < 3; row++) {
-        const img = this.add.image(170 + reel * 150, 110 + row * 130, SYMBOL_TEXTURE[initial[reel][row]]);
-        img.setDisplaySize(110, 110);
-        this.cells[reel].push(img);
+        this.cells[reel].push(this.add.image(0, 0, SYMBOL_TEXTURE[initial[reel][row]]));
       }
     }
-    this.banner = this.add.text(320, 440, '', { fontSize: '30px', color: '#ffd15c', fontStyle: 'bold' }).setOrigin(0.5);
+    // Win banner sits ABOVE the grid, never covering the top row of reels.
+    this.banner = this.add.text(0, 0, '', {
+      fontFamily: "'ChakraPetch','Noto Sans TC',sans-serif",
+      fontSize: '34px', color: '#ffd15c', fontStyle: 'bold',
+      stroke: '#160726', strokeThickness: 6,
+    }).setOrigin(0.5).setDepth(5);
+    this.layout();
+    this.scale.on('resize', () => this.layout());
+  }
+  layout() {
+    const w = this.scale.width, h = this.scale.height;
+    // Background: cover the whole screen.
+    const bgScale = Math.max(w / this.bg.width, h / this.bg.height);
+    this.bg.setPosition(w / 2, h / 2).setScale(bgScale);
+    // Reserve space for the DOM HUD (top) and bottom deck; grid fills the rest.
+    const topReserve = Math.min(150, h * 0.2);
+    const bottomReserve = Math.min(250, h * 0.34);
+    const availH = Math.max(180, h - topReserve - bottomReserve);
+    const cell = Math.min((w - 40) / 3, availH / 3, 190);
+    const gridW = cell * 3, gridH = cell * 3;
+    const cx = w / 2, cy = topReserve + availH / 2;
+    this.cellSize = cell;
+    this.gridLeft = cx - gridW / 2;
+    this.gridTop = cy - gridH / 2;
+    this.panel.clear();
+    this.panel.fillStyle(0x120a1c, 0.72);
+    this.panel.lineStyle(2, 0xff2e97, 0.65);
+    this.panel.fillRoundedRect(this.gridLeft - 12, this.gridTop - 12, gridW + 24, gridH + 24, 18);
+    this.panel.strokeRoundedRect(this.gridLeft - 12, this.gridTop - 12, gridW + 24, gridH + 24, 18);
+    for (let reel = 0; reel < 3; reel++) {
+      for (let row = 0; row < 3; row++) {
+        const { x, y } = this.cellCenter(reel, row);
+        this.cells[reel][row].setPosition(x, y).setDisplaySize(cell * 0.86, cell * 0.86);
+      }
+    }
+    this.banner.setPosition(cx, this.gridTop - 34);
+    this.banner.setFontSize(Math.max(22, Math.min(40, cell * 0.34)));
+    if (this.lastOutcome) this.drawLines(this.lastOutcome);
+  }
+  cellCenter(reel, row) {
+    return {
+      x: this.gridLeft + this.cellSize * (reel + 0.5),
+      y: this.gridTop + this.cellSize * (row + 0.5),
+    };
+  }
+  drawLines(outcome) {
+    this.lineGfx.clear();
+    for (const win of outcome.line_wins || []) {
+      const rows = PAYLINES[win.line_index];
+      if (!rows) continue;
+      const pts = rows.map((row, reel) => this.cellCenter(reel, row));
+      this.lineGfx.lineStyle(4, 0x00f0ff, 0.9);
+      this.lineGfx.beginPath();
+      this.lineGfx.moveTo(pts[0].x, pts[0].y);
+      this.lineGfx.lineTo(pts[1].x, pts[1].y);
+      this.lineGfx.lineTo(pts[2].x, pts[2].y);
+      this.lineGfx.strokePath();
+      this.lineGfx.lineStyle(3, 0xffd15c, 0.95);
+      for (const p of pts) this.lineGfx.strokeCircle(p.x, p.y, this.cellSize * 0.42);
+    }
   }
   // Shuffle animation, then land on the server-decided grid.
   playOutcome(outcome, done) {
     const keys = Object.values(SYMBOL_TEXTURE);
+    this.lastOutcome = null;
+    this.lineGfx.clear();
+    this.banner.setText('');
     let ticks = 0;
-    const timer = this.time.addEvent({
+    this.time.addEvent({
       delay: 70, repeat: 16,
       callback: () => {
         ticks++;
@@ -120,38 +357,48 @@ class SlotScene extends Phaser.Scene {
               this.cells[reel][row].setTexture(SYMBOL_TEXTURE[outcome.grid[reel][row]]);
             }
           }
-          this.banner.setText(outcome.final_total_win > 0 ? `+${outcome.final_total_win.toLocaleString()}` : '');
+          this.lastOutcome = outcome;
+          this.drawLines(outcome);
+          this.banner.setText(outcome.final_total_win > 0
+            ? (outcome.surge_triggered
+                ? `⚡ 暴衝 ×${outcome.surge_multiplier}　+${outcome.final_total_win.toLocaleString()}`
+                : `+${outcome.final_total_win.toLocaleString()}`)
+            : '');
           done && done();
         }
       },
     });
-    return timer;
   }
 }
 
 new Phaser.Game({
-  type: Phaser.AUTO, parent: 'game', width: 640, height: 480,
+  type: Phaser.AUTO, parent: 'game-container',
   backgroundColor: '#0d071a', scene: [SlotScene],
-  scale: { mode: Phaser.Scale.FIT, autoCenter: Phaser.Scale.CENTER_BOTH },
+  scale: { mode: Phaser.Scale.RESIZE, width: '100%', height: '100%' },
 });
 
 async function init() {
   try {
     const s = await api('/api/v1/session', { method: 'POST', body: {} });
     applyState(s);
-    setStatus('按下旋轉，啟動星際霓虹拉霸！');
+    setStatus('按下「旋轉」，啟動星際霓虹拉霸！');
   } catch (e) {
     setStatus('連線失敗：' + e.message + '（request_id: ' + e.requestId + '）');
   }
 }
 
-$('bet-minus').onclick = () => { betIndex = Math.max(0, betIndex - 1); $('bet').textContent = BET_STEPS[betIndex]; };
-$('bet-plus').onclick = () => { betIndex = Math.min(BET_STEPS.length - 1, betIndex + 1); $('bet').textContent = BET_STEPS[betIndex]; };
+function setBet(i) {
+  betIndex = Math.max(0, Math.min(BET_STEPS.length - 1, i));
+  $('hud-bet').textContent = BET_STEPS[betIndex];
+}
+$('btn-bet-minus').onclick = () => setBet(betIndex - 1);
+$('btn-bet-plus').onclick = () => setBet(betIndex + 1);
+$('btn-bet-max').onclick = () => setBet(BET_STEPS.length - 1);
 
-$('spin').onclick = async () => {
+async function spin() {
   if (spinning) return;
   spinning = true;
-  $('spin').disabled = true;
+  $('btn-spin').disabled = true;
   // Frontend bet request_id: generated per spin, reused as idempotency_key
   // and reused again if this same spin is retried after a network failure.
   const requestId = crypto.randomUUID();
@@ -169,26 +416,35 @@ $('spin').onclick = async () => {
       if (e.data && e.data.error) throw e;      // server answered: do not retry
       result = await attempt();                  // network failure: same request_id
     }
-    $('credits').textContent = result.balance_before.toLocaleString();
+    $('hud-credits').textContent = result.balance_before.toLocaleString();
+    $('hud-win').textContent = '0';
     setStatus('🎰 轉軸運轉中…');
     sceneRef.playOutcome(result.outcome, async () => {
       const o = result.outcome;
+      $('hud-win').textContent = o.final_total_win.toLocaleString();
       setStatus(o.final_total_win > 0
         ? (o.surge_triggered ? `⚡ 外星暴衝 ×${o.surge_multiplier}！贏得 ${o.final_total_win.toLocaleString()} 籌碼` : `🎉 贏得 ${o.final_total_win.toLocaleString()} 籌碼`)
         : '差一點點，再轉一次！');
       const s = await api('/api/v1/state');
       applyState(s);
       spinning = false;
-      $('spin').disabled = false;
+      $('btn-spin').disabled = false;
     });
   } catch (e) {
     setStatus('錯誤：' + e.message + '（request_id: ' + (e.requestId || requestId) + '）');
     spinning = false;
-    $('spin').disabled = false;
+    $('btn-spin').disabled = false;
   }
-};
+}
+$('btn-spin').onclick = spin;
+window.addEventListener('keydown', (e) => {
+  if (e.code === 'Space' && $('paytable-modal').classList.contains('hidden')) {
+    e.preventDefault();
+    spin();
+  }
+});
 
-$('refill').onclick = async () => {
+$('btn-refill').onclick = async () => {
   try {
     await api('/api/v1/refill', { method: 'POST', body: {} });
     applyState(await api('/api/v1/state'));
@@ -196,7 +452,7 @@ $('refill').onclick = async () => {
   } catch (e) { setStatus('錯誤：' + e.message); }
 };
 
-$('history').onclick = async () => {
+$('btn-history').onclick = async () => {
   try {
     const h = await api('/api/v1/spins');
     const lines = h.events.slice(0, 10).map(ev => {
@@ -206,6 +462,27 @@ $('history').onclick = async () => {
     });
     alert(lines.join('\n') || '尚無紀錄');
   } catch (e) { setStatus('錯誤：' + e.message); }
+};
+
+// Paytable modal (content built from the same numbers the server settles with).
+$('paytable-grid').innerHTML = PAYTABLE.map(([id, name, mult]) =>
+  `<div class="pay-row"><img src="assets/sprites/${SYMBOL_TEXTURE[id]}.png" alt="${name}"><span>${name} ×3</span><b>×${mult}</b></div>`
+).join('');
+$('btn-paytable').onclick = () => $('paytable-modal').classList.remove('hidden');
+$('btn-paytable-close').onclick = () => $('paytable-modal').classList.add('hidden');
+$('paytable-modal').addEventListener('click', (e) => {
+  if (e.target === $('paytable-modal')) $('paytable-modal').classList.add('hidden');
+});
+
+// BGM: off by default (autoplay policy); user toggles it on.
+$('btn-mute').onclick = () => {
+  const bgm = $('bgm');
+  if (bgm.paused) {
+    bgm.play().then(() => { $('mute-state').textContent = '開'; }).catch(() => {});
+  } else {
+    bgm.pause();
+    $('mute-state').textContent = '關';
+  }
 };
 
 init();
