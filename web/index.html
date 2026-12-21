@@ -115,6 +115,13 @@
     width: 100%; margin-bottom: 8px; padding: 10px; border-radius: 12px; border: 0;
     background: #2a1545; color: var(--neon-gold); font-size: 15px;
   }
+  #spin-row { display: grid; grid-template-columns: 1fr 1.25fr 1.6fr; gap: 8px; }
+  .side-btn {
+    padding: 10px 6px; border-radius: 16px; color: #fff; font-size: 16px; font-weight: 700;
+    background: var(--panel-bg); border: 1px solid rgba(0, 240, 255, 0.55);
+  }
+  .side-btn:disabled { opacity: 0.5; }
+  .side-btn.active { border-color: var(--neon-pink); color: var(--neon-pink); }
   #btn-spin {
     width: 100%; padding: 14px 10px 12px; border: 0; border-radius: 16px; color: #fff;
     background: linear-gradient(180deg, #ff5cb0, var(--neon-pink) 55%, #d10f74);
@@ -200,10 +207,14 @@
       <button type="button" class="bet-btn wide max-btn" id="btn-bet-max">最大</button>
     </div>
     <button type="button" id="btn-refill" class="hidden">補充籌碼 +1,000</button>
-    <button type="button" id="btn-spin">
-      <span id="spin-label">旋轉</span>
-      <span id="spin-hint">點擊旋轉（或按空白鍵）</span>
-    </button>
+    <div id="spin-row">
+      <button type="button" class="side-btn" id="btn-help">說明</button>
+      <button type="button" class="side-btn" id="btn-auto">旋轉50次</button>
+      <button type="button" id="btn-spin">
+        <span id="spin-label">旋轉</span>
+        <span id="spin-hint">點擊旋轉（或按空白鍵）</span>
+      </button>
+    </div>
   </div>
 </div>
 
@@ -581,9 +592,11 @@ $('btn-bet-minus').onclick = () => setBet(betIndex - 1);
 $('btn-bet-plus').onclick = () => setBet(betIndex + 1);
 $('btn-bet-max').onclick = () => setBet(BET_STEPS.length - 1);
 
+let spinDoneResolve = null;
 async function spin() {
   if (spinning) return;
   spinning = true;
+  const donePromise = new Promise((res) => { spinDoneResolve = res; });
   $('btn-spin').disabled = true;
   if (sceneRef) sceneRef.fadePrevious();
   // Frontend bet request_id: generated per spin, reused as idempotency_key
@@ -620,6 +633,7 @@ async function spin() {
       } catch (_) { /* HUD already shows balance_after; next spin resyncs */ }
       spinning = false;
       $('btn-spin').disabled = false;
+      if (spinDoneResolve) { spinDoneResolve(true); spinDoneResolve = null; }
     };
     const countUpNumbers = () => Promise.all([
       countUp($('hud-win'), 0, o.final_total_win, o.final_total_win > 0 ? 550 : 200),
@@ -635,9 +649,28 @@ async function spin() {
     setStatus('錯誤：' + e.message + '（request_id: ' + (e.requestId || requestId) + '）', true);
     spinning = false;
     $('btn-spin').disabled = false;
+    if (spinDoneResolve) { spinDoneResolve(false); spinDoneResolve = null; }
   }
+  return donePromise;
 }
-$('btn-spin').onclick = spin;
+$('btn-spin').onclick = () => { if (!autoRemaining) spin(); };
+$('btn-help').onclick = () => $('btn-paytable').click();
+let autoRemaining = 0;
+$('btn-auto').onclick = async () => {
+  if (autoRemaining > 0) { autoRemaining = 0; return; } // tap again to stop
+  autoRemaining = 50;
+  const btn = $('btn-auto');
+  btn.classList.add('active');
+  while (autoRemaining > 0) {
+    btn.textContent = `停止（剩${autoRemaining}）`;
+    const ok = await spin();
+    if (!ok) break; // error / insufficient balance stops auto
+    autoRemaining--;
+  }
+  autoRemaining = 0;
+  btn.classList.remove('active');
+  btn.textContent = '旋轉50次';
+};
 window.addEventListener('keydown', (e) => {
   if (e.code === 'Space' && $('paytable-modal').classList.contains('hidden')) {
     e.preventDefault();
