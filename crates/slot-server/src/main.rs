@@ -95,6 +95,25 @@ async fn request_id_mw(mut req: Request<axum::body::Body>, next: Next) -> Respon
     resp
 }
 
+/// Cache policy: without an explicit header browsers fall back to heuristic
+/// caching and players can stay stuck on an old index.html after a deploy.
+/// HTML must revalidate every load; static assets (unhashed filenames) get a
+/// day; API responses are never stored.
+async fn cache_control_mw(req: Request<axum::body::Body>, next: Next) -> Response {
+    let path = req.uri().path().to_string();
+    let mut resp = next.run(req).await;
+    let value = if path.starts_with("/api/") || path.starts_with("/internal/") {
+        "no-store"
+    } else if path == "/" || path.ends_with(".html") {
+        "no-cache"
+    } else {
+        "public, max-age=86400"
+    };
+    resp.headers_mut()
+        .insert(header::CACHE_CONTROL, HeaderValue::from_static(value));
+    resp
+}
+
 fn request_id_of(headers: &HeaderMap) -> String {
     headers
         .get("x-request-id")
@@ -1117,6 +1136,7 @@ async fn main() {
         .route("/api/v1/refill", post(post_refill))
         .route("/api/v1/spins/{event_id}/replay", get(get_replay))
         .fallback_service(ServeDir::new(&web_dir).append_index_html_on_directories(true))
+        .layer(middleware::from_fn(cache_control_mw))
         .layer(middleware::from_fn(request_id_mw))
         .with_state(state.clone());
 
