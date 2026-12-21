@@ -1,7 +1,7 @@
 # 星際牛仔 777 — Rust 後端版
 
 Pillowfort 匯出遊戲的後端權威版：中獎與 RTP 由 Rust server 決定，前端只播動畫。
-原始匯出包保留在 `~/workspace/p1` 未修改；本專案是複本 + 新後端。
+原始 Pillowfort 匯出包未修改；本專案是複本 + 新後端。
 
 ## 用 Docker 跑（建議）
 
@@ -31,13 +31,14 @@ cargo test
 環境變數：`BIND`（預設 `0.0.0.0:8080`）、`ADMIN_BIND`（預設 `127.0.0.1:9093`）、
 `DATABASE_URL`（預設 `sqlite://data/game.db?mode=rwc`，換 PG 改成 `postgres://…`）、
 `ADMIN_TOKEN`（可選，管理 API 第二道驗證）、`WEB_DIR`、`RUST_LOG`、
-`TRUST_PROXY`（只在自己 nginx/Cloudflare 後面才設 `1`，讓 per-IP rate limit 讀 X-Forwarded-For；直接公開時不要設，否則可偽造 IP）。
+`TRUST_PROXY`（只在自己 nginx/Cloudflare 後面才設 `1`，讓 per-IP rate limit 讀 X-Forwarded-For；直接公開時不要設，否則可偽造 IP）、
+`REPLAY_CACHE_DIR`（回放 GIF 快取目錄，預設 `data/replays`）。
 
 Rate limit：新建匿名 session 每 IP 每分鐘 10 次、spin 每 IP 每分鐘 120 次（外加每玩家 300ms），超過回 429。
 
 ## 管理：curl 加餘額
 
-player_id 在遊戲畫面下方，或 `GET /api/v1/state` 回傳裡。
+player_id 在遊戲「說明」賠率表最下方，或 `GET /api/v1/state` 回傳裡（前端用 POST 抓 state 避免快取，GET 仍相容）。
 
 Windows PowerShell 請用 `curl.exe`（`curl` 是 Invoke-WebRequest 的別名，參數不相容），
 而且 PowerShell 不支援 `\` 換行，所以下面寫成一行：
@@ -75,6 +76,12 @@ curl http://127.0.0.1:9093/internal/admin/players/<player_id>/spins/latest/repla
 
 產生的 GIF 會快取在 `REPLAY_CACHE_DIR`（預設 `data/replays/`），同一局第二次直接回快取。
 
+## 玩法
+
+底部三顆按鈕：**說明**（賠率表，含押 10/25/50/100/250 每條線實際派彩）、
+**旋轉50次**（自動連轉，再按一次停止）、**旋轉**（單次，或按空白鍵）。
+連線顏色：青＝三同、橘＝西部混搭、金＝雙 777、粉紅圈＝飛碟散射。
+
 ## 設計要點
 
 - **匿名 session**：HttpOnly cookie，DB 只存 token hash；清 cookie = 新玩家
@@ -85,7 +92,7 @@ curl http://127.0.0.1:9093/internal/admin/players/<player_id>/spins/latest/repla
 - **DB 可換**：sqlx Any，SQLite 先行、PostgreSQL 換 `DATABASE_URL`；
   遷移時匯出 event、重播重建 projection、核對後切換
 - **RTP**：config v1 重新平衡（連線獎金 ÷4、scatter 1×、能量累積放慢），
-  模擬 RTP 約 98%（`sim` 指令驗證）；原版約 401%
+  模擬 RTP 約 99.11%（bet 25、100 萬局，`sim` 指令驗證）；原版約 401%
 
 ## 結構
 
@@ -93,10 +100,11 @@ curl http://127.0.0.1:9093/internal/admin/players/<player_id>/spins/latest/repla
 crates/slot-core/    evaluator、RTP config、RNG、模擬（純邏輯）
 crates/slot-render/  回放 GIF 渲染（outcome → 動畫 GIF，純函式）
 crates/slot-server/  Axum API、匿名 session、event log、admin loopback
-web/                 Phaser 前端（素材複製自 p1，AI 生成標註在頁面下方）
+web/                 Phaser 前端（素材複製自原始匯出包，AI 生成標註在說明頁）
 Dockerfile           multi-stage Rust build
 docker-compose.yml   SQLite 預設 + PostgreSQL profile
 docker-compose.pg.yml  切換 PG 的 override
+docker-compose-gcp.yml GCP 部署（pull Docker Hub image，不 build）
 ```
 
 ## 尚未做（Phase B/C）
