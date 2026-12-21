@@ -431,6 +431,9 @@ class SlotScene extends Phaser.Scene {
   }
   // Fade the previous result out when a new spin starts (no hard cut).
   fadePrevious() {
+    // Pink frame melts away while spinning, returns when reels land.
+    this.tweens.killTweensOf(this.panel);
+    this.tweens.add({ targets: this.panel, alpha: 0, duration: 350, ease: 'Quad.easeOut' });
     this.tweens.add({ targets: this.banner, alpha: 0, scale: 0.85, duration: 200, ease: 'Quad.easeOut' });
     this.tweens.add({ targets: this.lineGfx, alpha: 0, duration: 200, ease: 'Quad.easeOut' });
     for (const r of this.reels) {
@@ -495,6 +498,8 @@ class SlotScene extends Phaser.Scene {
   }
   reveal(a) {
     const { outcome, hooks } = a;
+    this.tweens.killTweensOf(this.panel);
+    this.tweens.add({ targets: this.panel, alpha: 1, duration: 400, ease: 'Quad.easeInOut' });
     this.tweens.killTweensOf([this.banner, this.lineGfx]);
     const win = outcome.final_total_win > 0;
     const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
