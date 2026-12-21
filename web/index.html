@@ -78,7 +78,7 @@
   #surge-fill {
     height: 100%; width: 0%;
     background: linear-gradient(90deg, #7b2ff7, var(--neon-pink), var(--neon-gold));
-    transition: width 0.4s ease;
+    transition: width 0.65s cubic-bezier(0.22, 1, 0.36, 1);
   }
   #surge-value { font-family: var(--font-num); color: var(--neon-cyan); min-width: 38px; text-align: right; }
 
@@ -89,7 +89,15 @@
     padding: 6px 16px; border-radius: 999px; font-size: clamp(13px, 3.8vw, 16px);
     color: #06121f; font-weight: 700;
     background: linear-gradient(90deg, var(--neon-cyan), #7dd7ff, var(--neon-pink));
+    transition: opacity 0.25s ease, transform 0.25s ease, background 0.35s ease, color 0.35s ease;
   }
+  #status-strip.lose {
+    background: linear-gradient(90deg, rgba(42,21,69,0.92), rgba(24,12,44,0.92));
+    color: #cbb8e8; border: 1px solid rgba(0,240,255,0.35);
+  }
+  #btn-spin { transition: opacity 0.25s ease, box-shadow 0.25s ease, transform 0.1s ease; }
+  #btn-spin:active:not(:disabled) { transform: scale(0.985); }
+  .hud-value { transition: color 0.3s ease; }
   #bet-row { display: flex; gap: 6px; align-items: stretch; margin-bottom: 8px; height: 52px; }
   .bet-btn {
     flex: 0 0 52px; border-radius: 12px; border: 1px solid rgba(0, 240, 255, 0.55);
@@ -221,7 +229,31 @@ let sceneRef = null;
 let lastRequestId = null;
 
 const $ = (id) => document.getElementById(id);
-function setStatus(t) { $('status-strip').textContent = t; }
+function setStatus(t, lose = false) {
+  const el = $('status-strip');
+  el.classList.toggle('lose', lose);
+  if (el.textContent !== t) {
+    el.textContent = t;
+    el.animate(
+      [{ opacity: 0.35, transform: 'translateY(3px)' }, { opacity: 1, transform: 'translateY(0)' }],
+      { duration: 280, easing: 'ease-out' },
+    );
+  }
+}
+// Rolling-number count-up for win/credits during settlement.
+function countUp(el, from, to, duration) {
+  return new Promise((resolve) => {
+    if (from === to || duration <= 0) { el.textContent = to.toLocaleString(); resolve(); return; }
+    const t0 = performance.now();
+    const step = (now) => {
+      const p = Math.min(1, (now - t0) / duration);
+      const eased = 1 - Math.pow(1 - p, 3);
+      el.textContent = Math.round(from + (to - from) * eased).toLocaleString();
+      if (p < 1) requestAnimationFrame(step); else resolve();
+    };
+    requestAnimationFrame(step);
+  });
+}
 function setMeta() { $('meta').textContent = `player_id: ${playerId || '-'}　last_request_id: ${lastRequestId || '-'}`; }
 
 // Every frontend request carries an auto-generated request_id.
@@ -264,32 +296,64 @@ class SlotScene extends Phaser.Scene {
   }
   create() {
     sceneRef = this;
-    this.bg = this.add.image(0, 0, 'bg').setOrigin(0.5).setAlpha(0.55);
-    this.panel = this.add.graphics();
-    this.lineGfx = this.add.graphics();
-    this.cells = [];
+    this.bg = this.add.image(0, 0, 'bg').setOrigin(0.5).setAlpha(0.55).setDepth(0);
+    this.panel = this.add.graphics().setDepth(1);
+    this.lineGfx = this.add.graphics().setDepth(4).setAlpha(0);
+    this.lastOutcome = null;
+    this.anim = null;
+    // Each reel is a vertical strip of symbols inside a masked container.
+    // Strip order top->bottom: [final x3, random xN, current x3]; the
+    // container starts showing the current symbols and scrolls DOWN so the
+    // final symbols enter from the top and land in the grid.
+    this.reels = [];
     const initial = [['hat','seven77','cactus'],['star','seven77','horseshoe'],['raygun','ufo','flask']];
     for (let reel = 0; reel < 3; reel++) {
-      this.cells.push([]);
-      for (let row = 0; row < 3; row++) {
-        this.cells[reel].push(this.add.image(0, 0, SYMBOL_TEXTURE[initial[reel][row]]));
-      }
+      const container = this.add.container(0, 0).setDepth(2);
+      this.reels.push({ container, images: [], strip: initial[reel].slice(), offset: 0, travel: 0 });
+      this.buildStrip(reel);
     }
+    // Clip strips to the grid rectangle so symbols scroll in/out of view.
+    this.maskGfx = this.make.graphics({ x: 0, y: 0 }, false);
+    const mask = this.maskGfx.createGeometryMask();
+    for (const r of this.reels) r.container.setMask(mask);
     // Win banner sits ABOVE the grid, never covering the top row of reels.
     this.banner = this.add.text(0, 0, '', {
       fontFamily: "'ChakraPetch','Noto Sans TC',sans-serif",
       fontSize: '34px', color: '#ffd15c', fontStyle: 'bold',
       stroke: '#160726', strokeThickness: 6,
-    }).setOrigin(0.5).setDepth(5);
+    }).setOrigin(0.5).setDepth(5).setAlpha(0);
     this.layout();
     this.scale.on('resize', () => this.layout());
   }
+  buildStrip(reel) {
+    const r = this.reels[reel];
+    r.container.removeAll(true);
+    r.images = r.strip.map((id) => {
+      const img = this.add.image(0, 0, SYMBOL_TEXTURE[id]);
+      r.container.add(img);
+      return img;
+    });
+    this.positionStrip(reel);
+  }
+  // offset is in cell units: 0 = current symbols visible, travel = final.
+  positionStrip(reel, resize = true) {
+    const r = this.reels[reel];
+    if (!this.cellSize) return;
+    const cell = this.cellSize;
+    r.container.setPosition(
+      this.gridLeft + cell * (reel + 0.5),
+      this.gridTop - (r.travel - r.offset) * cell,
+    );
+    if (resize) {
+      r.images.forEach((img, i) => {
+        img.setPosition(0, (i + 0.5) * cell).setDisplaySize(cell * 0.86, cell * 0.86);
+      });
+    }
+  }
   layout() {
     const w = this.scale.width, h = this.scale.height;
-    // Background: cover the whole screen.
     const bgScale = Math.max(w / this.bg.width, h / this.bg.height);
     this.bg.setPosition(w / 2, h / 2).setScale(bgScale);
-    // Reserve space for the DOM HUD (top) and bottom deck; grid fills the rest.
     const topReserve = Math.min(150, h * 0.2);
     const bottomReserve = Math.min(250, h * 0.34);
     const availH = Math.max(180, h - topReserve - bottomReserve);
@@ -304,12 +368,12 @@ class SlotScene extends Phaser.Scene {
     this.panel.lineStyle(2, 0xff2e97, 0.65);
     this.panel.fillRoundedRect(this.gridLeft - 12, this.gridTop - 12, gridW + 24, gridH + 24, 18);
     this.panel.strokeRoundedRect(this.gridLeft - 12, this.gridTop - 12, gridW + 24, gridH + 24, 18);
-    for (let reel = 0; reel < 3; reel++) {
-      for (let row = 0; row < 3; row++) {
-        const { x, y } = this.cellCenter(reel, row);
-        this.cells[reel][row].setPosition(x, y).setDisplaySize(cell * 0.86, cell * 0.86);
-      }
-    }
+    this.maskGfx.clear();
+    this.maskGfx.fillStyle(0xffffff);
+    this.maskGfx.fillRect(this.gridLeft - 6, this.gridTop - 6, gridW + 12, gridH + 12);
+    // Offsets are in cell units, so a resize mid-spin just re-renders the
+    // same animation state at the new size.
+    for (let reel = 0; reel < 3; reel++) this.positionStrip(reel);
     this.banner.setPosition(cx, this.gridTop - 34);
     this.banner.setFontSize(Math.max(22, Math.min(40, cell * 0.34)));
     if (this.lastOutcome) this.drawLines(this.lastOutcome);
@@ -336,39 +400,106 @@ class SlotScene extends Phaser.Scene {
       for (const p of pts) this.lineGfx.strokeCircle(p.x, p.y, this.cellSize * 0.42);
     }
   }
-  // Shuffle animation, then land on the server-decided grid.
-  playOutcome(outcome, done) {
-    const keys = Object.values(SYMBOL_TEXTURE);
+  // Fade the previous result out when a new spin starts (no hard cut).
+  fadePrevious() {
+    this.tweens.add({ targets: this.banner, alpha: 0, scale: 0.85, duration: 200, ease: 'Quad.easeOut' });
+    this.tweens.add({ targets: this.lineGfx, alpha: 0, duration: 200, ease: 'Quad.easeOut' });
+    for (const r of this.reels) {
+      this.tweens.add({ targets: r.container, alpha: 1, duration: 200 });
+    }
+  }
+  // Scroll the reels onto the server-decided grid, then stage the reveal:
+  // pause -> paylines fade in -> banner pops -> hooks.onCountUp() ->
+  // hooks.onDone(). Reels stop left to right, ~300ms apart.
+  playOutcome(outcome, hooks = {}) {
+    const keys = Object.keys(SYMBOL_TEXTURE);
+    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const STRIP_RANDOM = 15; // symbols scrolled past per reel
     this.lastOutcome = null;
-    this.lineGfx.clear();
-    this.banner.setText('');
-    let ticks = 0;
-    this.time.addEvent({
-      delay: 70, repeat: 16,
-      callback: () => {
-        ticks++;
-        for (let reel = 0; reel < 3; reel++) {
-          if (ticks > 6 + reel * 4) continue; // reels stop left to right
-          for (let row = 0; row < 3; row++) {
-            this.cells[reel][row].setTexture(keys[Math.floor(Math.random() * keys.length)]);
+    for (let reel = 0; reel < 3; reel++) {
+      const r = this.reels[reel];
+      const current = r.strip.slice(0, 3); // symbols currently visible
+      const random = Array.from({ length: STRIP_RANDOM },
+        () => keys[Math.floor(Math.random() * keys.length)]);
+      r.strip = [...outcome.grid[reel], ...random, ...current];
+      r.travel = r.strip.length - 3;
+      r.offset = 0;
+      r.container.setAlpha(1);
+      this.buildStrip(reel);
+    }
+    const durations = reduced ? [250, 350, 450] : [900, 1200, 1500];
+    this.anim = {
+      outcome, hooks, start: this.time.now, durations,
+      bounceMs: reduced ? 0 : 160, phase: 'spin',
+    };
+  }
+  update() {
+    const a = this.anim;
+    if (!a || a.phase !== 'spin') return;
+    const t = this.time.now - a.start;
+    let allLanded = true;
+    for (let reel = 0; reel < 3; reel++) {
+      const r = this.reels[reel];
+      const dur = a.durations[reel];
+      if (t < dur) {
+        allLanded = false;
+        const p = t / dur;
+        // Quartic ease-out: fast launch, long deceleration into the stop.
+        // The sine term adds a small upward anticipation dip at the start.
+        const eased = 1 - Math.pow(1 - p, 4);
+        const dip = 0.16 * Math.sin(Math.PI * Math.min(p * 3, 1)) * (1 - p);
+        r.offset = r.travel * eased - dip;
+      } else if (t < dur + a.bounceMs) {
+        allLanded = false;
+        // Landing overshoot: sink a touch past the grid, settle back.
+        const q = (t - dur) / a.bounceMs;
+        r.offset = r.travel + 0.07 * Math.sin(Math.PI * q);
+      } else {
+        r.offset = r.travel;
+      }
+      this.positionStrip(reel, false);
+    }
+    if (allLanded) {
+      a.phase = 'reveal';
+      this.reveal(a);
+    }
+  }
+  reveal(a) {
+    const { outcome, hooks } = a;
+    this.tweens.killTweensOf([this.banner, this.lineGfx]);
+    const win = outcome.final_total_win > 0;
+    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const after = (ms, fn) => this.time.delayedCall(reduced ? ms * 0.25 : ms, fn);
+    // 1) brief pause so the landed grid registers, then paylines fade in.
+    after(150, () => {
+      this.lastOutcome = outcome;
+      this.drawLines(outcome);
+      if ((outcome.line_wins || []).length) {
+        this.tweens.add({ targets: this.lineGfx, alpha: 1, duration: reduced ? 80 : 320, ease: 'Quad.easeOut' });
+      }
+      // 2) banner pops in (win), or the grid dims slightly (lose).
+      after(win ? 240 : 140, () => {
+        if (win) {
+          this.banner.setText(outcome.surge_triggered
+            ? `⚡ 暴衝 ×${outcome.surge_multiplier}　+${outcome.final_total_win.toLocaleString()}`
+            : `+${outcome.final_total_win.toLocaleString()}`);
+          this.banner.setScale(0.55).setAlpha(0);
+          this.tweens.add({
+            targets: this.banner, alpha: 1, scale: 1,
+            duration: reduced ? 90 : 340, ease: 'Back.easeOut',
+          });
+        } else {
+          for (const r of this.reels) {
+            this.tweens.add({ targets: r.container, alpha: 0.72, duration: 320, ease: 'Quad.easeOut' });
           }
         }
-        if (ticks >= 16) {
-          for (let reel = 0; reel < 3; reel++) {
-            for (let row = 0; row < 3; row++) {
-              this.cells[reel][row].setTexture(SYMBOL_TEXTURE[outcome.grid[reel][row]]);
-            }
-          }
-          this.lastOutcome = outcome;
-          this.drawLines(outcome);
-          this.banner.setText(outcome.final_total_win > 0
-            ? (outcome.surge_triggered
-                ? `⚡ 暴衝 ×${outcome.surge_multiplier}　+${outcome.final_total_win.toLocaleString()}`
-                : `+${outcome.final_total_win.toLocaleString()}`)
-            : '');
-          done && done();
-        }
-      },
+        // 3) numbers count up, then the caller finishes (status + state).
+        after(win ? 200 : 120, async () => {
+          if (hooks.onCountUp) await hooks.onCountUp();
+          this.anim = null;
+          if (hooks.onDone) hooks.onDone();
+        });
+      });
     });
   }
 }
@@ -401,6 +532,7 @@ async function spin() {
   if (spinning) return;
   spinning = true;
   $('btn-spin').disabled = true;
+  if (sceneRef) sceneRef.fadePrevious();
   // Frontend bet request_id: generated per spin, reused as idempotency_key
   // and reused again if this same spin is retried after a network failure.
   const requestId = crypto.randomUUID();
@@ -418,23 +550,36 @@ async function spin() {
       if (e.data && e.data.error) throw e;      // server answered: do not retry
       result = await attempt();                  // network failure: same request_id
     }
-    $('hud-credits').textContent = result.balance_before.toLocaleString();
+    const o = result.outcome;
+    // Deduct the bet on screen immediately; balance_before is the server's
+    // number, we only subtract the bet we just placed.
+    const afterBet = result.balance_before - bet;
+    $('hud-credits').textContent = afterBet.toLocaleString();
     $('hud-win').textContent = '0';
     setStatus('🎰 轉軸運轉中…');
-    sceneRef.playOutcome(result.outcome, async () => {
-      const o = result.outcome;
-      $('hud-win').textContent = o.final_total_win.toLocaleString();
-      $('hud-credits').textContent = result.balance_after.toLocaleString();
+    const finish = async () => {
       setStatus(o.final_total_win > 0
         ? (o.surge_triggered ? `⚡ 外星暴衝 ×${o.surge_multiplier}！贏得 ${o.final_total_win.toLocaleString()} 籌碼` : `🎉 贏得 ${o.final_total_win.toLocaleString()} 籌碼`)
-        : '差一點點，再轉一次！');
-      const s = await api('/api/v1/state', { method: 'POST', body: {} });
-      applyState(s);
+        : '差一點點，再轉一次！', o.final_total_win <= 0);
+      try {
+        const s = await api('/api/v1/state', { method: 'POST', body: {} });
+        applyState(s);
+      } catch (_) { /* HUD already shows balance_after; next spin resyncs */ }
       spinning = false;
       $('btn-spin').disabled = false;
-    });
+    };
+    const countUpNumbers = () => Promise.all([
+      countUp($('hud-win'), 0, o.final_total_win, o.final_total_win > 0 ? 550 : 200),
+      countUp($('hud-credits'), afterBet, result.balance_after, o.final_total_win > 0 ? 550 : 200),
+    ]);
+    if (sceneRef) {
+      sceneRef.playOutcome(o, { onCountUp: countUpNumbers, onDone: finish });
+    } else {
+      await countUpNumbers();
+      await finish();
+    }
   } catch (e) {
-    setStatus('錯誤：' + e.message + '（request_id: ' + (e.requestId || requestId) + '）');
+    setStatus('錯誤：' + e.message + '（request_id: ' + (e.requestId || requestId) + '）', true);
     spinning = false;
     $('btn-spin').disabled = false;
   }
