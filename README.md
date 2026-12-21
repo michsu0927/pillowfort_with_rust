@@ -1,0 +1,92 @@
+# 星際牛仔 777 — Rust 後端版
+
+Pillowfort 匯出遊戲的後端權威版：中獎與 RTP 由 Rust server 決定，前端只播動畫。
+原始匯出包保留在 `~/workspace/p1` 未修改；本專案是複本 + 新後端。
+
+## 用 Docker 跑（建議）
+
+```powershell
+docker compose up --build
+```
+
+- 遊戲：http://localhost:8080
+- 資料：SQLite 存在 named volume `game-data`
+- 管理介面只綁 host loopback：`http://127.0.0.1:9093`
+
+換 PostgreSQL：
+
+```powershell
+docker compose -f docker-compose.yml -f docker-compose.pg.yml up --build
+```
+
+## 本機 cargo 跑
+
+```powershell
+cargo run --release -p slot-server
+# 公開 http://localhost:8080 ，管理 http://127.0.0.1:9093
+cargo run --release -p slot-server -- sim 1000000   # RTP 模擬
+cargo test
+```
+
+環境變數：`BIND`（預設 `0.0.0.0:8080`）、`ADMIN_BIND`（預設 `127.0.0.1:9093`）、
+`DATABASE_URL`（預設 `sqlite://data/game.db?mode=rwc`，換 PG 改成 `postgres://…`）、
+`ADMIN_TOKEN`（可選，管理 API 第二道驗證）、`WEB_DIR`、`RUST_LOG`。
+
+## 管理：curl 加餘額
+
+player_id 在遊戲畫面下方，或 `GET /api/v1/state` 回傳裡。
+
+```bash
+# 查餘額
+curl http://127.0.0.1:9093/internal/admin/players/<player_id>
+
+# 加餘額（request_id 自動產生；amount 可負）
+curl -X POST http://127.0.0.1:9093/internal/admin/players/<player_id>/credits \
+  -H 'Content-Type: application/json' \
+  -d '{"amount":10000,"reason":"manual top-up"}'
+
+# 回放驗證：hash chain + 由 event 重建餘額與 projection 核對
+curl http://127.0.0.1:9093/internal/admin/players/<player_id>/replay-verify
+```
+
+設了 `ADMIN_TOKEN` 時加 header `-H 'X-Admin-Token: <token>'`。
+
+## 設計要點
+
+- **匿名 session**：HttpOnly cookie，DB 只存 token hash；清 cookie = 新玩家
+- **request_id**：每個 request 都有。前端 bet request 用 `crypto.randomUUID()` 產生，
+  同時當 idempotency_key，重試同一局重用同一個 id，不重複扣注；curl 省略時 server 自動產生
+- **Event log 回放**：append-only `domain_events`，per-player hash chain；
+  outcome 可由 grid + config 版本重算，RNG seed 存 server-only 的 `rng_secrets` 可稽核重播
+- **DB 可換**：sqlx Any，SQLite 先行、PostgreSQL 換 `DATABASE_URL`；
+  遷移時匯出 event、重播重建 projection、核對後切換
+- **RTP**：config v1 重新平衡（連線獎金 ÷4、scatter 1×、能量累積放慢），
+  模擬 RTP 約 98%（`sim` 指令驗證）；原版約 401%
+
+## 結構
+
+```
+crates/slot-core/    evaluator、RTP config、RNG、模擬（純邏輯）
+crates/slot-server/  Axum API、匿名 session、event log、admin loopback
+web/                 Phaser 前端（素材複製自 p1，AI 生成標註在頁面下方）
+Dockerfile           multi-stage Rust build
+docker-compose.yml   SQLite 預設 + PostgreSQL profile
+docker-compose.pg.yml  切換 PG 的 override
+```
+
+## 尚未做（Phase B/C）
+
+- Dioxus 接管 HUD（目前 Phaser + DOM HUD，Dioxus 殼在設計文件 Phase C）
+- 帳號綁定（目前匿名）、排行榜
+- Phaser 自行託管/SRI、CSP（公開前清理清單）
+
+## License
+
+MIT — see [LICENSE](LICENSE). Third-party notices are in
+[LICENSES.txt](LICENSES.txt) (Phaser MIT; fonts under SIL OFL 1.1, see
+`web/assets/fonts/OFL.txt`).
+
+> Note: binary assets under `web/assets/` (PNG/MP3/TTF) are not included in
+> the GitHub connector snapshot push, which only supports UTF-8 text files.
+> Copy them from the original Pillowfort export into `web/assets/` before
+> running, or push them with regular git.

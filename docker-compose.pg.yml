@@ -1,0 +1,14 @@
+# PostgreSQL override:
+#   docker compose -f docker-compose.yml -f docker-compose.pg.yml up --build
+# The app switches DB purely via DATABASE_URL; schema is created on startup.
+# To migrate existing SQLite data: export domain_events, import, then verify
+# with GET /internal/admin/players/<id>/replay-verify before cutover.
+services:
+  app:
+    environment:
+      DATABASE_URL: postgres://${POSTGRES_USER:-cowboy}:${POSTGRES_PASSWORD:-cowboy-dev-password}@db:5432/${POSTGRES_DB:-cowboy777}
+    depends_on:
+      db:
+        condition: service_healthy
+  db:
+    profiles: []  # enable the db service from the base file

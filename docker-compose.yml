@@ -1,0 +1,47 @@
+# 星際牛仔 777 — default: SQLite in a named volume.
+#   docker compose up --build
+# Game:  http://localhost:8080
+# Admin: curl http://127.0.0.1:9093/internal/admin/players/<player_id>
+#        (published on host loopback only — do not change to 9093:9093)
+services:
+  app:
+    build: .
+    image: cowboy777:latest
+    container_name: cowboy777
+    restart: unless-stopped
+    environment:
+      BIND: 0.0.0.0:8080
+      # Inside the container the admin listener binds all interfaces so the
+      # port mapping below works; the mapping restricts it to host loopback.
+      ADMIN_BIND: 0.0.0.0:9093
+      DATABASE_URL: ${DATABASE_URL:-sqlite:///data/game.db?mode=rwc}
+      ADMIN_TOKEN: ${ADMIN_TOKEN:-}
+      RUST_LOG: ${RUST_LOG:-slot_server=info}
+    ports:
+      - "8080:8080"
+      - "127.0.0.1:9093:9093"
+    volumes:
+      - game-data:/data
+
+  # Optional PostgreSQL. Enable with the pg override file:
+  #   docker compose -f docker-compose.yml -f docker-compose.pg.yml up --build
+  db:
+    image: postgres:17-bookworm
+    container_name: cowboy777-db
+    restart: unless-stopped
+    profiles: ["pg"]
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-cowboy777}
+      POSTGRES_USER: ${POSTGRES_USER:-cowboy}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-cowboy-dev-password}
+    volumes:
+      - pg-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER:-cowboy} -d $${POSTGRES_DB:-cowboy777}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  game-data:
+  pg-data:

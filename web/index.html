@@ -1,0 +1,206 @@
+<!doctype html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>星際牛仔 777</title>
+<script src="https://cdn.jsdelivr.net/npm/phaser@4.2.1/dist/phaser.min.js" crossorigin="anonymous"></script>
+<style>
+  body { margin:0; background:#0d071a; color:#fff4fb; font-family:'Noto Sans TC','PingFang TC','Microsoft JhengHei',sans-serif; }
+  #hud { display:flex; gap:16px; flex-wrap:wrap; align-items:center; padding:10px 14px; background:#160726; }
+  #hud b { color:#ffd15c; }
+  button { background:#ff2e97; color:#fff; border:0; border-radius:10px; padding:10px 18px; font-size:16px; cursor:pointer; }
+  button:disabled { opacity:.45; cursor:default; }
+  button.ghost { background:#2a1545; }
+  #status { padding:8px 14px; min-height:24px; color:#00f0ff; }
+  #meta { padding:0 14px 10px; font-size:12px; color:#9a8bb5; word-break:break-all; }
+  #game { display:flex; justify-content:center; }
+</style>
+</head>
+<body>
+<div id="hud">
+  <span>籌碼 <b id="credits">-</b></span>
+  <span>能量 <b id="surge">-</b>%</span>
+  <span>下注 <b id="bet">25</b></span>
+  <button class="ghost" id="bet-minus">-</button>
+  <button class="ghost" id="bet-plus">+</button>
+  <button id="spin">旋轉</button>
+  <button class="ghost" id="refill" hidden>補充籌碼 +1,000</button>
+  <button class="ghost" id="history">歷史/回放</button>
+</div>
+<div id="status">載入中…</div>
+<div id="game"></div>
+<div id="meta"></div>
+<div id="meta2" style="padding:0 14px 14px;font-size:12px;color:#9a8bb5">本遊戲之美術與音樂由 AI 協助生成。賠率：連線獎金為下注 × 倍率 ÷ 4，飛碟散射（任意 2 個以上）賠 1× 下注並觸發外星暴衝 ×2/×3/×5。</div>
+<script>
+const BET_STEPS = [10, 25, 50, 100, 250];
+const SYMBOL_TEXTURE = { seven77:'sym_777', ufo:'sym_ufo', raygun:'sym_raygun', hat:'sym_hat', star:'sym_star', cactus:'sym_cactus', horseshoe:'sym_horseshoe', flask:'sym_flask' };
+let betIndex = 1;
+let playerId = null;
+let spinning = false;
+let sceneRef = null;
+let lastRequestId = null;
+
+const $ = (id) => document.getElementById(id);
+function setStatus(t) { $('status').textContent = t; }
+function setMeta() { $('meta').textContent = `player_id: ${playerId || '-'}  last_request_id: ${lastRequestId || '-'}`; }
+
+// Every frontend request carries an auto-generated request_id.
+async function api(path, opts = {}) {
+  const requestId = opts.requestId || crypto.randomUUID();
+  lastRequestId = requestId;
+  const res = await fetch(path, {
+    method: opts.method || 'GET',
+    headers: { 'Content-Type': 'application/json', 'X-Request-Id': requestId },
+    body: opts.body ? JSON.stringify(opts.body) : undefined,
+    credentials: 'same-origin',
+  });
+  const data = await res.json().catch(() => ({}));
+  if (data.request_id) lastRequestId = data.request_id;
+  setMeta();
+  if (!res.ok) throw Object.assign(new Error(data.error || res.status), { data, requestId });
+  return data;
+}
+
+function applyState(s) {
+  playerId = s.player_id;
+  $('credits').textContent = s.credits.toLocaleString();
+  $('surge').textContent = s.surge_charge;
+  $('refill').hidden = s.credits >= BET_STEPS[0];
+  setMeta();
+}
+
+class SlotScene extends Phaser.Scene {
+  preload() {
+    this.load.image('bg', 'assets/backgrounds/desert_night.png');
+    for (const [id, key] of Object.entries(SYMBOL_TEXTURE)) {
+      this.load.image(key, `assets/sprites/${key}.png`);
+    }
+  }
+  create() {
+    sceneRef = this;
+    this.add.image(320, 240, 'bg').setDisplaySize(640, 480).setAlpha(0.55);
+    this.cells = [];
+    const initial = [['hat','seven77','cactus'],['star','seven77','horseshoe'],['raygun','ufo','flask']];
+    for (let reel = 0; reel < 3; reel++) {
+      this.cells.push([]);
+      for (let row = 0; row < 3; row++) {
+        const img = this.add.image(170 + reel * 150, 110 + row * 130, SYMBOL_TEXTURE[initial[reel][row]]);
+        img.setDisplaySize(110, 110);
+        this.cells[reel].push(img);
+      }
+    }
+    this.banner = this.add.text(320, 440, '', { fontSize: '30px', color: '#ffd15c', fontStyle: 'bold' }).setOrigin(0.5);
+  }
+  // Shuffle animation, then land on the server-decided grid.
+  playOutcome(outcome, done) {
+    const keys = Object.values(SYMBOL_TEXTURE);
+    let ticks = 0;
+    const timer = this.time.addEvent({
+      delay: 70, repeat: 16,
+      callback: () => {
+        ticks++;
+        for (let reel = 0; reel < 3; reel++) {
+          if (ticks > 6 + reel * 4) continue; // reels stop left to right
+          for (let row = 0; row < 3; row++) {
+            this.cells[reel][row].setTexture(keys[Math.floor(Math.random() * keys.length)]);
+          }
+        }
+        if (ticks >= 16) {
+          for (let reel = 0; reel < 3; reel++) {
+            for (let row = 0; row < 3; row++) {
+              this.cells[reel][row].setTexture(SYMBOL_TEXTURE[outcome.grid[reel][row]]);
+            }
+          }
+          this.banner.setText(outcome.final_total_win > 0 ? `+${outcome.final_total_win.toLocaleString()}` : '');
+          done && done();
+        }
+      },
+    });
+    return timer;
+  }
+}
+
+new Phaser.Game({
+  type: Phaser.AUTO, parent: 'game', width: 640, height: 480,
+  backgroundColor: '#0d071a', scene: [SlotScene],
+  scale: { mode: Phaser.Scale.FIT, autoCenter: Phaser.Scale.CENTER_BOTH },
+});
+
+async function init() {
+  try {
+    const s = await api('/api/v1/session', { method: 'POST', body: {} });
+    applyState(s);
+    setStatus('按下旋轉，啟動星際霓虹拉霸！');
+  } catch (e) {
+    setStatus('連線失敗：' + e.message + '（request_id: ' + e.requestId + '）');
+  }
+}
+
+$('bet-minus').onclick = () => { betIndex = Math.max(0, betIndex - 1); $('bet').textContent = BET_STEPS[betIndex]; };
+$('bet-plus').onclick = () => { betIndex = Math.min(BET_STEPS.length - 1, betIndex + 1); $('bet').textContent = BET_STEPS[betIndex]; };
+
+$('spin').onclick = async () => {
+  if (spinning) return;
+  spinning = true;
+  $('spin').disabled = true;
+  // Frontend bet request_id: generated per spin, reused as idempotency_key
+  // and reused again if this same spin is retried after a network failure.
+  const requestId = crypto.randomUUID();
+  const bet = BET_STEPS[betIndex];
+  const attempt = () => api('/api/v1/spins', {
+    method: 'POST',
+    requestId,
+    body: { bet, request_id: requestId, idempotency_key: requestId },
+  });
+  try {
+    let result;
+    try {
+      result = await attempt();
+    } catch (e) {
+      if (e.data && e.data.error) throw e;      // server answered: do not retry
+      result = await attempt();                  // network failure: same request_id
+    }
+    $('credits').textContent = result.balance_before.toLocaleString();
+    setStatus('🎰 轉軸運轉中…');
+    sceneRef.playOutcome(result.outcome, async () => {
+      const o = result.outcome;
+      setStatus(o.final_total_win > 0
+        ? (o.surge_triggered ? `⚡ 外星暴衝 ×${o.surge_multiplier}！贏得 ${o.final_total_win.toLocaleString()} 籌碼` : `🎉 贏得 ${o.final_total_win.toLocaleString()} 籌碼`)
+        : '差一點點，再轉一次！');
+      const s = await api('/api/v1/state');
+      applyState(s);
+      spinning = false;
+      $('spin').disabled = false;
+    });
+  } catch (e) {
+    setStatus('錯誤：' + e.message + '（request_id: ' + (e.requestId || requestId) + '）');
+    spinning = false;
+    $('spin').disabled = false;
+  }
+};
+
+$('refill').onclick = async () => {
+  try {
+    await api('/api/v1/refill', { method: 'POST', body: {} });
+    applyState(await api('/api/v1/state'));
+    setStatus('💰 已補充 1,000 籌碼');
+  } catch (e) { setStatus('錯誤：' + e.message); }
+};
+
+$('history').onclick = async () => {
+  try {
+    const h = await api('/api/v1/spins');
+    const lines = h.events.slice(0, 10).map(ev => {
+      const p = ev.payload;
+      const win = p.outcome ? p.outcome.final_total_win : (p.amount || '');
+      return `#${ev.player_seq} ${ev.type} win/amount=${win} balance=${p.balance_after} event=${ev.event_id}`;
+    });
+    alert(lines.join('\n') || '尚無紀錄');
+  } catch (e) { setStatus('錯誤：' + e.message); }
+};
+
+init();
+</script>
+</body>
+</html>
