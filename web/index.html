@@ -176,7 +176,6 @@
       </div>
       <button type="button" class="bet-btn" id="btn-bet-plus" aria-label="增加下注">+</button>
       <button type="button" class="bet-btn wide max-btn" id="btn-bet-max">最大</button>
-      <button type="button" class="bet-btn wide" id="btn-history">歷史</button>
     </div>
     <button type="button" id="btn-refill" class="hidden">補充籌碼 +1,000</button>
     <button type="button" id="btn-spin">
@@ -452,17 +451,6 @@ $('btn-refill').onclick = async () => {
   } catch (e) { setStatus('錯誤：' + e.message); }
 };
 
-$('btn-history').onclick = async () => {
-  try {
-    const h = await api('/api/v1/spins');
-    const lines = h.events.slice(0, 10).map(ev => {
-      const p = ev.payload;
-      const win = p.outcome ? p.outcome.final_total_win : (p.amount || '');
-      return `#${ev.player_seq} ${ev.type} win/amount=${win} balance=${p.balance_after} event=${ev.event_id}`;
-    });
-    alert(lines.join('\n') || '尚無紀錄');
-  } catch (e) { setStatus('錯誤：' + e.message); }
-};
 
 // Paytable modal (content built from the same numbers the server settles with).
 $('paytable-grid').innerHTML = PAYTABLE.map(([id, name, mult]) =>
