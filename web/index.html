@@ -530,7 +530,7 @@ class SlotScene extends Phaser.Scene {
         const u = dir * t * 6 - i * 0.012 * dir; // 6 laps over the duration
         const [x, y] = this.framePoint(u);
         const r = Math.max(1, 7 - i * 0.45);
-        this.sparkleGfx.fillStyle(i % 3 ? 0xffd15c : 0xffffff, fade * (1 - i / 14));
+        this.sparkleGfx.fillStyle([0xffffff, 0x7df9ff, 0x38b6ff, 0xb388ff][i % 4], fade * (1 - i / 14)); // cold palette
         this.sparkleGfx.fillCircle(x, y, r);
         this.sparkleGfx.fillTriangle(x - r * 2.2, y, x + r * 2.2, y, x, y - r * 0.5);
         this.sparkleGfx.fillTriangle(x, y - r * 2.2, x, y + r * 2.2, x + r * 0.5, y);
