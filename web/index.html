@@ -469,6 +469,7 @@ class SlotScene extends Phaser.Scene {
   // Fade the previous result out when a new spin starts (no hard cut).
   fadePrevious() {
     this.sparkles = null;
+    window.__sparkleUntil = 0;
     this.sparkleGfx.clear();
     // Pink frame melts away while spinning, returns when reels land.
     this.tweens.killTweensOf(this.panel);
@@ -526,10 +527,10 @@ class SlotScene extends Phaser.Scene {
     const fade = Math.min(1, Math.min(t, 1 - t) * 6);
     for (const dir of sp.dirs) {
       for (let i = 0; i < 14; i++) {
-        const u = dir * t * 1.6 - i * 0.012 * dir;
+        const u = dir * t * 6 - i * 0.012 * dir; // 6 laps over the duration
         const [x, y] = this.framePoint(u);
         const r = Math.max(1, 7 - i * 0.45);
-        this.sparkleGfx.fillStyle(i % 3 ? 0xffd15c : 0xffffff, fade * (1 - i / 14));
+        this.sparkleGfx.fillStyle([0xffffff, 0x7df9ff, 0x38b6ff, 0xb388ff][i % 4], fade * (1 - i / 14)); // cold palette
         this.sparkleGfx.fillCircle(x, y, r);
         this.sparkleGfx.fillTriangle(x - r * 2.2, y, x + r * 2.2, y, x, y - r * 0.5);
         this.sparkleGfx.fillTriangle(x, y - r * 2.2, x, y + r * 2.2, x + r * 0.5, y);
@@ -576,8 +577,9 @@ class SlotScene extends Phaser.Scene {
     // frame, >=6x adds a counter-clockwise one.
     const multiple = hooks.bet ? outcome.final_total_win / hooks.bet : 0;
     if (multiple >= 4) {
+      window.__sparkleUntil = Date.now() + 4800;
       this.sparkles = {
-        start: this.time.now, duration: 2600,
+        start: this.time.now, duration: 4800, // 6 laps
         dirs: multiple >= 6 ? [1, -1] : [1],
       };
     }
@@ -717,6 +719,11 @@ $('btn-auto').onclick = async () => {
     const ok = await spin();
     if (!ok) break; // error / insufficient balance stops auto
     autoRemaining--;
+    // Let the big-win starlight finish its 6 laps before the next round
+    // (tapping stop cuts the wait short).
+    while (autoRemaining > 0 && Date.now() < (window.__sparkleUntil || 0)) {
+      await new Promise((res) => setTimeout(res, 100));
+    }
   }
   autoRemaining = 0;
   btn.classList.remove('active');
