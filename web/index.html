@@ -329,6 +329,8 @@ class SlotScene extends Phaser.Scene {
     this.bg = this.add.image(0, 0, 'bg').setOrigin(0.5).setAlpha(0.55).setDepth(0);
     this.panel = this.add.graphics().setDepth(1);
     this.lineGfx = this.add.graphics().setDepth(4).setAlpha(0);
+    this.sparkleGfx = this.add.graphics().setDepth(6);
+    this.sparkles = null;
     this.lastOutcome = null;
     this.anim = null;
     // Each reel is a vertical strip of symbols inside a masked container.
@@ -466,6 +468,8 @@ class SlotScene extends Phaser.Scene {
   }
   // Fade the previous result out when a new spin starts (no hard cut).
   fadePrevious() {
+    this.sparkles = null;
+    this.sparkleGfx.clear();
     // Pink frame melts away while spinning, returns when reels land.
     this.tweens.killTweensOf(this.panel);
     this.tweens.add({ targets: this.panel, alpha: 0, duration: 350, ease: 'Quad.easeOut' });
@@ -500,7 +504,40 @@ class SlotScene extends Phaser.Scene {
       bounceMs: reduced ? 0 : 160, phase: 'spin',
     };
   }
+  framePoint(u) {
+    // u in [0,1) around the pink frame rectangle, clockwise from top-left.
+    const x0 = this.gridLeft - 12, y0 = this.gridTop - 12;
+    const w = this.cellSize * 3 + 24, h = this.cellSize * 3 + 24;
+    const per = 2 * (w + h);
+    let d = ((u % 1) + 1) % 1 * per;
+    if (d < w) return [x0 + d, y0];
+    d -= w;
+    if (d < h) return [x0 + w, y0 + d];
+    d -= h;
+    if (d < w) return [x0 + w - d, y0 + h];
+    return [x0, y0 + h - (d - w)];
+  }
+  drawSparkles() {
+    const sp = this.sparkles;
+    this.sparkleGfx.clear();
+    if (!sp) return;
+    const t = (this.time.now - sp.start) / sp.duration;
+    if (t >= 1) { this.sparkles = null; return; }
+    const fade = Math.min(1, Math.min(t, 1 - t) * 6);
+    for (const dir of sp.dirs) {
+      for (let i = 0; i < 14; i++) {
+        const u = dir * t * 1.6 - i * 0.012 * dir;
+        const [x, y] = this.framePoint(u);
+        const r = Math.max(1, 7 - i * 0.45);
+        this.sparkleGfx.fillStyle(i % 3 ? 0xffd15c : 0xffffff, fade * (1 - i / 14));
+        this.sparkleGfx.fillCircle(x, y, r);
+        this.sparkleGfx.fillTriangle(x - r * 2.2, y, x + r * 2.2, y, x, y - r * 0.5);
+        this.sparkleGfx.fillTriangle(x, y - r * 2.2, x, y + r * 2.2, x + r * 0.5, y);
+      }
+    }
+  }
   update() {
+    this.drawSparkles();
     const a = this.anim;
     if (!a || a.phase !== 'spin') return;
     const t = this.time.now - a.start;
@@ -535,6 +572,15 @@ class SlotScene extends Phaser.Scene {
     const { outcome, hooks } = a;
     this.tweens.killTweensOf(this.panel);
     this.tweens.add({ targets: this.panel, alpha: 1, duration: 400, ease: 'Quad.easeInOut' });
+    // Big-win starlight: >=4x bet one clockwise runner around the pink
+    // frame, >=6x adds a counter-clockwise one.
+    const multiple = hooks.bet ? outcome.final_total_win / hooks.bet : 0;
+    if (multiple >= 4) {
+      this.sparkles = {
+        start: this.time.now, duration: 2600,
+        dirs: multiple >= 6 ? [1, -1] : [1],
+      };
+    }
     this.tweens.killTweensOf([this.banner, this.lineGfx]);
     const win = outcome.final_total_win > 0;
     const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -645,7 +691,7 @@ async function spin() {
       countUp($('hud-credits'), afterBet, result.balance_after, o.final_total_win > 0 ? 550 : 200),
     ]);
     if (sceneRef) {
-      sceneRef.playOutcome(o, { onCountUp: countUpNumbers, onDone: finish });
+      sceneRef.playOutcome(o, { bet, onCountUp: countUpNumbers, onDone: finish });
     } else {
       await countUpNumbers();
       await finish();
