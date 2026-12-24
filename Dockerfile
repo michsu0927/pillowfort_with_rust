@@ -22,7 +22,7 @@ RUN find crates -name '*.rs' -exec touch {} + \
 # ---- runtime ----
 FROM debian:bookworm-slim AS runtime
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends ca-certificates curl \
+    && apt-get install -y --no-install-recommends ca-certificates curl sqlite3 \
     && rm -rf /var/lib/apt/lists/* \
     && useradd --system --home /app --shell /usr/sbin/nologin app \
     && mkdir -p /app/web /data \
